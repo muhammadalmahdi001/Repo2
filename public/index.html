@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CADbook</title>
+    <style>
+      body { font: 15px system-ui, sans-serif; margin: 0 auto; max-width: 720px; padding: 16px; }
+      label { display: inline-block; margin: 4px 8px 4px 0; }
+      input { width: 90px; }
+      button { margin-right: 8px; }
+      canvas { width: 100%; border: 1px solid #000; touch-action: none; }
+    </style>
+  </head>
+  <body>
+    <h1>CADbook</h1>
+    <p>Cantilever box, linear static (mm, N, MPa). Material values are examples; enter your own.</p>
+    <div id="inputs"></div>
+    <button id="run">Solve</button><button id="stl">Download STL</button>
+    <pre id="out"></pre>
+    <p>Drag across the view to rotate.</p>
+    <canvas id="view" width="700" height="400"></canvas>
+    <script>
+      const fields = { length: 100, width: 10, height: 10, E: 200000, nu: 0.3, Fz: -100 };
+      const $ = (id) => document.getElementById(id);
+      for (const [key, value] of Object.entries(fields))
+        $('inputs').insertAdjacentHTML(
+          'beforeend',
+          `<label>${key} <input id="${key}" type="number" value="${value}" /></label>`
+        );
+      let result = null;
+      let angle = 0.5;
+
+      function input() {
+        const v = Object.fromEntries(Object.keys(fields).map((k) => [k, Number($(k).value)]));
+        const { Fz, ...rest } = v;
+        return { ...rest, force: [0, 0, Fz] };
+      }
+      async function post(url) {
+        const res = await fetch(url, { method: 'POST', body: JSON.stringify(input()) });
+        if (!res.ok) throw new Error((await res.json()).error);
+        return res;
+      }
+      function draw() {
+        if (!result) return;
+        const { nodes, displacements, maxDisplacement } = result;
+        const g = $('view').getContext('2d');
+        g.clearRect(0, 0, 700, 400);
+        const length = Math.max(...nodes.map((p) => p[0]));
+        const s = 520 / length;
+        const scale = (0.15 * length) / (maxDisplacement || 1);
+        nodes.forEach((p, i) => {
+          const [x, y, z] = p.map((v, k) => v + scale * displacements[i][k]);
+          const hue = 240 * (1 - Math.hypot(...displacements[i]) / (maxDisplacement || 1));
+          const across = (x - length / 2) * Math.cos(angle) - y * Math.sin(angle);
+          const depth = (x - length / 2) * Math.sin(angle) + y * Math.cos(angle);
+          g.fillStyle = `hsl(${hue} 90% 45%)`;
+          g.fillRect(350 + s * across, 200 - s * (z + 0.3 * depth), 4, 4);
+        });
+      }
+      $('view').onpointermove = (e) => {
+        if (!e.buttons) return;
+        angle += e.movementX * 0.01;
+        draw();
+      };
+      $('run').onclick = async () => {
+        $('out').textContent = 'Solving…';
+        try {
+          result = await (await post('/api/analyze')).json();
+          $('out').textContent =
+            `Max displacement: ${result.maxDisplacement.toExponential(3)} mm\n` +
+            `Max von Mises: ${result.maxVonMises.toFixed(2)} MPa\n` +
+            `Elements: ${result.elements}, PCG iterations: ${result.iterations}\n` +
+            'Linear tets are too stiff in bending: not validated for design.';
+          draw();
+        } catch (error) {
+          $('out').textContent = error.message;
+        }
+      };
+      $('stl').onclick = async () => {
+        try {
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(await (await post('/api/export/stl')).blob());
+          link.download = 'cadbook-box.stl';
+          link.click();
+          URL.revokeObjectURL(link.href);
+        } catch (error) {
+          $('out').textContent = error.message;
+        }
+      };
+    </script>
+  </body>
+</html>
