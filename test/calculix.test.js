@@ -3,11 +3,12 @@ import assert from 'node:assert';
 import { boxMesh } from '../src/engine.js';
 import { analyzeQuadratic, toQuadratic } from '../src/quadratic.js';
 import { solveCalculix } from '../src/calculix.js';
+import { orient } from '../src/orient.js';
 
 const beam = { length: 100, width: 10, height: 10, E: 200000, nu: 0.3, force: [0, 0, -100] };
 
 test('CADbook agrees with CalculiX on the same mesh', async (t) => {
-  const mesh = toQuadratic(boxMesh(beam, [10, 2, 2]));
+  const mesh = orient(toQuadratic(boxMesh(beam, [10, 2, 2])));
   let reference;
   try {
     reference = await solveCalculix(mesh, beam);
