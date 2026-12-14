@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { analyze, boxStl } from './engine.js';
+import { analyzeQuadratic } from './quadratic.js';
 
 const page = new URL('../public/index.html', import.meta.url);
 const send = (res, status, type, body) => {
@@ -9,6 +10,10 @@ const send = (res, status, type, body) => {
 };
 const routes = {
   '/api/analyze': (input) => ['application/json', JSON.stringify(analyze(input))],
+  '/api/analyze/quadratic': (input) => [
+    'application/json',
+    JSON.stringify(analyzeQuadratic(input)),
+  ],
   '/api/export/stl': (input) => ['model/stl', boxStl(input)],
 };
 
