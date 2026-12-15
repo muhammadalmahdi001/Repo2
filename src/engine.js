@@ -20,6 +20,9 @@ export function boxMesh({ length, width, height }, [nx, ny, nz]) {
             c[axis] += 1;
             tet.push(id(...c));
           }
+          // Odd axis orders give inside-out tets, so swap two corners.
+          const [a, b] = path;
+          if ((b - a + 3) % 3 !== 1) [tet[0], tet[1]] = [tet[1], tet[0]];
           tets.push(tet);
         }
   return { nodes, tets };
