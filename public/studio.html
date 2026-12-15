@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CADbook Studio</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font: 15px system-ui;
+        max-width: 44rem;
+        margin: auto;
+        padding: 1rem;
+      }
+      fieldset {
+        margin-bottom: 1rem;
+      }
+      label {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        margin: 0.3rem 0;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+      }
+      button {
+        margin: 0.2rem;
+      }
+      pre {
+        overflow: auto;
+      }
+      #status {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>CADbook Studio</h1>
+    <p id="status" role="status"></p>
+    <fieldset>
+      <legend>Part</legend>
+      <label
+        >Type
+        <select id="part"></select
+      ></label>
+      <div id="params"></div>
+      <label>Name <input id="name" maxlength="80" value="My part" /></label
+      ><button id="create">Create project</button><button id="revise">Save new revision</button>
+    </fieldset>
+    <fieldset>
+      <legend>Projects</legend>
+      <label
+        >Project
+        <select id="project"></select></label
+      ><label
+        >Revision
+        <select id="revision"></select></label
+      ><button id="restore">Restore revision</button><button id="remove">Delete project</button>
+    </fieldset>
+    <fieldset>
+      <legend>Analysis</legend>
+      <div id="loads"></div>
+      <button id="analyze">Run analysis</button><button id="report">Open report</button
+      ><button data-export="step">STEP</button><button data-export="stl">STL</button>
+    </fieldset>
+    <pre id="result"></pre>
+    <script type="module" src="/studio.js"></script>
+  </body>
+</html>
