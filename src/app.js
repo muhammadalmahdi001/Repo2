@@ -5,6 +5,10 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { analyze, boxStl } from './engine.js';
 import { analyzeQuadratic } from './quadratic.js';
+import { calculate, listCalculators } from './calculators.js';
+import { partSurface, analyzeSetup, checkSetup } from './faces.js';
+import { analyzeBeam } from './beam.js';
+import { SHAPES, sectionProperties } from './sections.js';
 import * as parts from './parts.js';
 import { toStl, toObj, toPly, toVtk, qualityReport, massProperties } from './meshtools.js';
 
@@ -98,7 +102,7 @@ export class JobQueue {
 
   prune() {
     const finished = [...this.jobs.values()].filter(
-      (job) => job.status !== 'queued' && job.status !== 'running'
+      (job) => job.status !== 'queued' && job.status !== 'running',
     );
     for (const job of finished.slice(0, Math.max(0, finished.length - this.keep)))
       this.jobs.delete(job.id);
@@ -163,7 +167,7 @@ export class ProjectStore {
         name: name.trim(),
         part,
         revisions: [revision(1, resolved, 'created')],
-      })
+      }),
     );
   }
 
@@ -176,9 +180,7 @@ export class ProjectStore {
         ...last.parameters,
         ...parameters,
       });
-      project.revisions.push(
-        revision(last.number + 1, resolved, String(note).slice(0, 200))
-      );
+      project.revisions.push(revision(last.number + 1, resolved, String(note).slice(0, 200)));
       return this.save(project);
     });
   }
@@ -242,8 +244,7 @@ export function compareRevisions(project, first, second) {
 }
 
 // ------------------------------------------------------------ report
-const escape = (value) =>
-  String(value).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const escape = (value) => String(value).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const table = (rows) =>
   `<table>${rows
@@ -301,6 +302,31 @@ function buildRoutes({ queue, store }) {
     routes.push({ method, parts: pattern.split('/'), handler });
 
   route('GET', '/', async () => raw('text/html; charset=utf-8', await readFile(page)));
+  for (const [path, file, type] of [
+    ['/studio', 'studio.html', 'text/html'],
+    ['/studio.js', 'studio.js', 'text/javascript'],
+    ['/beam', 'beam.html', 'text/html'],
+    ['/beam.js', 'beam.js', 'text/javascript'],
+    ['/faces', 'faces.html', 'text/html'],
+    ['/faces.js', 'faces.js', 'text/javascript'],
+    ['/calculators', 'calculators.html', 'text/html'],
+    ['/calculators.js', 'calculators.js', 'text/javascript'],
+  ])
+    route('GET', path, async () =>
+      raw(`${type}; charset=utf-8`, await readFile(new URL(file, page))),
+    );
+  route('GET', '/api/calculators', () => listCalculators());
+  route('POST', '/api/calculators/:id', ({ params, body }) => calculate(params.id, body));
+  route('POST', '/api/surface', ({ body }) => partSurface(body));
+  route('POST', '/api/setup/jobs', ({ body }) => {
+    checkSetup(body);
+    return queue.add('setup-analysis', () => analyzeSetup(body));
+  });
+  route('GET', '/api/sections', () => SHAPES);
+  route('POST', '/api/sections/:shape', ({ params, body }) =>
+    sectionProperties(params.shape, body),
+  );
+  route('POST', '/api/beam', ({ body }) => analyzeBeam(body));
   route('GET', '/api/parts', () => parts.listParts());
   route('POST', '/api/analyze', ({ body }) => analyze(body));
   route('POST', '/api/analyze/quadratic', ({ body }) => analyzeQuadratic(body));
@@ -319,7 +345,9 @@ function buildRoutes({ queue, store }) {
     return raw(type, content);
   });
 
-  route('POST', '/api/jobs', ({ body }) => queue.add('analysis', () => parts.analyzePart(body)));
+  route('POST', '/api/jobs', ({ body }) =>
+    queue.add('analysis', () => parts.analyzePart(body)),
+  );
   route('GET', '/api/jobs', () => queue.list());
   route('GET', '/api/jobs/:id', ({ params }) => queue.get(params.id));
   route('DELETE', '/api/jobs/:id', ({ params }) => queue.cancel(params.id));
@@ -329,10 +357,10 @@ function buildRoutes({ queue, store }) {
   route('GET', '/api/projects/:id', ({ params }) => store.load(params.id));
   route('DELETE', '/api/projects/:id', ({ params }) => store.remove(params.id));
   route('POST', '/api/projects/:id/revisions', ({ params, body }) =>
-    store.revise(params.id, body)
+    store.revise(params.id, body),
   );
   route('POST', '/api/projects/:id/revisions/:number/restore', ({ params }) =>
-    store.restore(params.id, params.number)
+    store.restore(params.id, params.number),
   );
   route('POST', '/api/projects/:id/revisions/:number/analyze', async ({ params, body }) => {
     const project = await store.load(params.id);
@@ -354,10 +382,10 @@ function buildRoutes({ queue, store }) {
     });
   });
   route('GET', '/api/projects/:id/compare/:first/:second', async ({ params }) =>
-    compareRevisions(await store.load(params.id), params.first, params.second)
+    compareRevisions(await store.load(params.id), params.first, params.second),
   );
   route('GET', '/api/projects/:id/revisions/:number/report', async ({ params }) =>
-    raw('text/html; charset=utf-8', report(await store.load(params.id), params.number))
+    raw('text/html; charset=utf-8', report(await store.load(params.id), params.number)),
   );
   return routes;
 }
@@ -408,7 +436,8 @@ export function createApp({ dataFolder = 'data', queueOptions } = {}) {
       const path = new URL(req.url, 'http://localhost').pathname;
       const found = match(routes, req.method, path);
       need(found, 'not found', 404);
-      const body = req.method === 'POST' && !path.endsWith('/restore') ? await readJson(req) : {};
+      const body =
+        req.method === 'POST' && !path.endsWith('/restore') ? await readJson(req) : {};
       const result = await found.handler({ params: found.params, body });
       if (result?.raw) return send(200, result.type, result.body);
       send(200, 'application/json', JSON.stringify(result));

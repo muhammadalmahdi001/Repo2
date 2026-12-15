@@ -8,7 +8,12 @@ import { promisify } from 'node:util';
 import { EDGES } from './quadratic.js';
 
 const run = promisify(execFile);
-const FACES = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]];
+const FACES = [
+  [0, 1, 2],
+  [0, 1, 3],
+  [0, 2, 3],
+  [1, 2, 3],
+];
 
 // Consistent nodal loads: each midside node of a loaded face takes one third of its area.
 function endLoads({ nodes, tets }, { length, width, height, force }) {
@@ -23,7 +28,7 @@ function endLoads({ nodes, tets }, { length, width, height, force }) {
         Math.hypot(
           u[1] * v[2] - u[2] * v[1],
           u[2] * v[0] - u[0] * v[2],
-          u[0] * v[1] - u[1] * v[0]
+          u[0] * v[1] - u[1] * v[0],
         ) / 2;
       EDGES.forEach(([i, j], e) => {
         if (!face.includes(i) || !face.includes(j)) return;
@@ -31,7 +36,7 @@ function endLoads({ nodes, tets }, { length, width, height, force }) {
         const total = loads.get(node) ?? [0, 0, 0];
         loads.set(
           node,
-          total.map((t, k) => t + (force[k] * area) / (3 * width * height))
+          total.map((t, k) => t + (force[k] * area) / (3 * width * height)),
         );
       });
     }
@@ -42,11 +47,11 @@ export function toInp(mesh, input) {
   const { nodes, tets } = mesh;
   const fixed = nodes.flatMap(([x], i) => (Math.abs(x) < 1e-6 ? [i + 1] : []));
   const loads = [...endLoads(mesh, input)].flatMap(([node, f]) =>
-    f.flatMap((value, k) => (value ? [`${node + 1}, ${k + 1}, ${value}`] : []))
+    f.flatMap((value, k) => (value ? [`${node + 1}, ${k + 1}, ${value.toPrecision(12)}`] : [])),
   );
   return [
     '*NODE, NSET=NALL',
-    ...nodes.map((p, i) => `${i + 1}, ${p.join(', ')}`),
+    ...nodes.map((p, i) => `${i + 1}, ${p.map((v) => v.toPrecision(12)).join(', ')}`),
     '*ELEMENT, TYPE=C3D10, ELSET=EALL',
     ...tets.map((t, i) => `${i + 1}, ${t.map((n) => n + 1).join(', ')}`),
     '*NSET, NSET=FIXED',

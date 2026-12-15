@@ -20,7 +20,8 @@ function need(condition, message) {
 }
 
 // ------------------------------------------------------------ script helpers
-const box = (id, x, y, z, dx, dy, dz) => `Box(${id}) = {${x}, ${y}, ${z}, ${dx}, ${dy}, ${dz}};`;
+const box = (id, x, y, z, dx, dy, dz) =>
+  `Box(${id}) = {${x}, ${y}, ${z}, ${dx}, ${dy}, ${dz}};`;
 
 const cylinder = (id, [x, y, z], [dx, dy, dz], r) =>
   `Cylinder(${id}) = {${x}, ${y}, ${z}, ${dx}, ${dy}, ${dz}, ${r}};`;
@@ -135,7 +136,7 @@ export const PARTS = {
       need(p.boltCircle + p.boltRadius < p.outerRadius, 'bolt holes cut the rim');
       need(
         2 * p.boltCircle * Math.sin(Math.PI / p.bolts) > 2 * p.boltRadius,
-        'bolt holes overlap'
+        'bolt holes overlap',
       );
     },
     script(p) {
@@ -182,8 +183,7 @@ export const PARTS = {
       ];
     },
     volume: (p) =>
-      p.length *
-      (p.width * p.height - (p.width - 2 * p.thickness) * (p.height - p.thickness)),
+      p.length * (p.width * p.height - (p.width - 2 * p.thickness) * (p.height - p.thickness)),
     fixed: ([x]) => near(x, 0),
     loaded: ([x], p) => near(x, p.length),
   },
@@ -230,7 +230,11 @@ export function resolveParameters(name, overrides = {}) {
 }
 
 export function listParts() {
-  return Object.entries(PARTS).map(([name, { title, defaults }]) => ({ name, title, defaults }));
+  return Object.entries(PARTS).map(([name, { title, defaults }]) => ({
+    name,
+    title,
+    defaults,
+  }));
 }
 
 export function partScript(name, overrides, size = 4) {
@@ -271,7 +275,7 @@ export function compact({ nodes, tets }) {
         kept.push(nodes[i]);
       }
       return map.get(i);
-    })
+    }),
   );
   return { nodes: kept, tets: renumbered };
 }
@@ -305,7 +309,7 @@ export function exportStep(name, overrides) {
 export function inputDeck(mesh, fixedNodes, loads, { E, nu }) {
   return [
     '*NODE, NSET=NALL',
-    ...mesh.nodes.map((p, i) => `${i + 1}, ${p.join(', ')}`),
+    ...mesh.nodes.map((p, i) => `${i + 1}, ${p.map((v) => v.toPrecision(12)).join(', ')}`),
     '*ELEMENT, TYPE=C3D10, ELSET=EALL',
     ...mesh.tets.map((t, i) => `${i + 1}, ${t.map((n) => n + 1).join(', ')}`),
     '*NSET, NSET=FIXED',
@@ -320,7 +324,9 @@ export function inputDeck(mesh, fixedNodes, loads, { E, nu }) {
     '*STATIC',
     '*CLOAD',
     ...[...loads].flatMap(([node, force]) =>
-      force.flatMap((value, k) => (value ? [`${node + 1}, ${k + 1}, ${value}`] : []))
+      force.flatMap((value, k) =>
+        value ? [`${node + 1}, ${k + 1}, ${value.toPrecision(12)}`] : [],
+      ),
     ),
     '*NODE PRINT, NSET=NALL',
     'U',
@@ -329,6 +335,18 @@ export function inputDeck(mesh, fixedNodes, loads, { E, nu }) {
     '*END STEP',
     '',
   ].join('\n');
+}
+
+export function solveDeck(deck) {
+  return inFolder(async (folder) => {
+    await writeFile(join(folder, 'job.inp'), deck);
+    await run(process.env.CCX_BIN ?? 'ccx', ['-i', 'job'], {
+      cwd: folder,
+      timeout: 300000,
+      maxBuffer: 1 << 26,
+    });
+    return parseDat(await readFile(join(folder, 'job.dat'), 'utf8'));
+  });
 }
 
 export async function analyzePart({ name, parameters, size, E, nu, force, density }) {
@@ -340,20 +358,12 @@ export async function analyzePart({ name, parameters, size, E, nu, force, densit
   const mesh = await meshPart(name, parameters, size);
   const fixed = mesh.nodes.flatMap((node, i) => (part.fixed(node, p) ? [i] : []));
   const faces = boundaryFaces(mesh).filter((face) =>
-    face.corners.every((i) => part.loaded(mesh.nodes[i], p))
+    face.corners.every((i) => part.loaded(mesh.nodes[i], p)),
   );
   need(fixed.length >= 3, 'no supported region found');
   need(faces.length > 0, 'no loaded faces found');
   const deck = inputDeck(mesh, fixed, tractionLoads(faces, force), { E, nu });
-  const results = await inFolder(async (folder) => {
-    await writeFile(join(folder, 'job.inp'), deck);
-    await run(process.env.CCX_BIN ?? 'ccx', ['-i', 'job'], {
-      cwd: folder,
-      timeout: 300000,
-      maxBuffer: 1 << 26,
-    });
-    return parseDat(await readFile(join(folder, 'job.dat'), 'utf8'));
-  });
+  const results = await solveDeck(deck);
   return {
     part: name,
     parameters: p,
