@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CADbook beam analyser</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font: 15px system-ui;
+        max-width: 42rem;
+        margin: auto;
+        padding: 1rem;
+      }
+      label {
+        display: inline-flex;
+        gap: 0.3rem;
+        margin: 0.3rem;
+      }
+      input {
+        width: 6rem;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+      }
+      svg {
+        width: 100%;
+        border: 1px solid #8886;
+        margin: 0.4rem 0;
+      }
+      text {
+        fill: currentColor;
+        font-size: 13px;
+      }
+      pre {
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Beam analyser</h1>
+    <p><a href="/studio">Studio</a></p>
+    <p>
+      <label>Length mm <input id="length" type="number" value="1000" /></label
+      ><label>E MPa <input id="E" type="number" value="210000" /></label>
+    </p>
+    <p>
+      <label
+        >Section
+        <select id="shape"></select></label
+      ><span id="dimensions"></span>
+    </p>
+    <h2>Supports</h2>
+    <div id="supports"></div>
+    <button id="addSupport">Add support</button>
+    <h2>Loads</h2>
+    <div id="loads"></div>
+    <button id="addPoint">Point load</button><button id="addUdl">Uniform load</button
+    ><button id="addMoment">Moment</button>
+    <p><button id="solve">Solve</button> <button id="csv" disabled>Download CSV</button></p>
+    <p id="status" role="status"></p>
+    <div id="plots"></div>
+    <pre id="summary"></pre>
+    <script type="module" src="/beam.js"></script>
+  </body>
+</html>

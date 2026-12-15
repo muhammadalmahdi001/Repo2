@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CADbook supports and loads</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font: 15px system-ui;
+        max-width: 42rem;
+        margin: auto;
+        padding: 1rem;
+      }
+      canvas {
+        width: 100%;
+        aspect-ratio: 4/3;
+        border: 1px solid #8886;
+        touch-action: none;
+      }
+      label {
+        display: inline-flex;
+        gap: 0.3rem;
+        margin: 0.3rem;
+      }
+      input {
+        width: 6rem;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+      }
+      pre {
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Supports and loads</h1>
+    <p><a href="/studio">Studio</a></p>
+    <label
+      >Part
+      <select id="part"></select></label
+    ><label>Mesh size <input id="size" type="number" value="6" min="0.5" step="any" /></label
+    ><button id="mesh">Show part</button>
+    <p>Drag to rotate. Tap a face to select it, then mark it.</p>
+    <canvas id="view" width="800" height="600" aria-label="Part surface"></canvas>
+    <p id="status" role="status"></p>
+    <p>
+      <button id="fix">Support</button
+      ><label>Fx <input id="fx" type="number" value="0" step="any" /></label
+      ><label>Fy <input id="fy" type="number" value="0" step="any" /></label
+      ><label>Fz <input id="fz" type="number" value="-100" step="any" /></label
+      ><button id="force">Apply force (N)</button
+      ><label>MPa <input id="pressure" type="number" value="1" step="any" /></label
+      ><button id="press">Apply pressure</button><button id="clear">Clear face</button>
+    </p>
+    <ul id="list"></ul>
+    <p>
+      <label>E (MPa) <input id="E" type="number" value="210000" /></label
+      ><label>ν <input id="nu" type="number" value="0.3" step="0.01" /></label
+      ><button id="solve">Solve</button>
+    </p>
+    <pre id="result"></pre>
+    <script type="module" src="/faces.js"></script>
+  </body>
+</html>
