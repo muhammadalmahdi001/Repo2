@@ -29,13 +29,24 @@ function row(container, type, values) {
   remove.addEventListener('click', () => div.remove());
   const title = document.createElement('strong');
   title.textContent = type;
-  div.append(title, ...Object.entries(values).map(([k, v]) => field(k, v)), remove);
+  const kind = document.createElement('select');
+  kind.setAttribute('aria-label', 'Support type');
+  kind.append(new Option('pin', 'pin'), new Option('fixed', 'fixed'));
+  div.append(
+    container === 'supports' ? kind : title,
+    ...Object.entries(values).map(([k, v]) => field(k, v)),
+    remove,
+  );
   $(container).append(div);
 }
 
 const numbers = (node) =>
   Object.fromEntries([...node.querySelectorAll('input')].map((i) => [i.name, Number(i.value)]));
-const rows = (id) => [...$(id).children].map((r) => ({ type: r.dataset.type, ...numbers(r) }));
+const rows = (id) =>
+  [...$(id).children].map((r) => ({
+    type: r.querySelector('select')?.value ?? r.dataset.type,
+    ...numbers(r),
+  }));
 
 function showDimensions() {
   $('dimensions').replaceChildren(

@@ -17,18 +17,19 @@
 | CAD-002 | Seven parametric parts and STEP export through Gmsh | Built, bracket test passes |
 | API-002 | Job queue, versioned projects, exports, reports | Built, tests pass |
 | AI-001 | Natural-language requirements to specification | Not implemented |
-| BEAM-001 | Section properties and beam analyser (/beam) | Solver tested against theory for two cases; page not clicked through |
+| BEAM-001 | Section properties and beam analyser (/beam) | Solver tested against theory for two cases; page not clicked through; support type (pin or fixed) now selectable |
 | UI-003 | Face selection for supports and loads (/faces) | Solver path run on parts with gmsh and ccx; page not clicked through |
 | CALC-001 | 15 closed-form calculators with API and page (/calculators) | Built; sample values and API functions tested, page not clicked through |
 | UI-002 | Studio page (/studio): parts, projects, revisions, analysis, report, export | Built; serving tested, not yet clicked through in a browser |
+| MODAL-001 | Beam natural frequencies and Euler buckling loads (src/modal.js) | Tested against closed-form results for cantilever and pinned beams; no API or page yet |
 
 ## Checkpoint (continue batch 1 from here)
 
-Non-blank lines: backend (src) 2189 of 10,000; frontend (public) 886 of 5,000. Batch 1 is NOT complete.
+Non-blank lines: backend (src) 2363 of 10,000; frontend (public) 897 of 5,000. Batch 1 is NOT complete.
 Tests: see node --test; needs gmsh and ccx. Calculator and Studio pages not yet clicked through.
 
-1. Click through /studio in a browser and fix what breaks.
-2. Click through /faces in a browser.
+1. Add API routes and a page for MODAL-001 (modal and buckling).
+2. Click through /studio, /faces and /beam in a browser and fix what breaks.
 3. STEP import; sparse storage, limits, running-job cancellation.
-4. Modal, buckling and thermal analysis; cited material library.
+4. Thermal analysis; cited material library.
 5. 3D viewport, feature tree, results contours.
