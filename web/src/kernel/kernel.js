@@ -11,7 +11,7 @@ export async function initKernel(factory, options = {}) {
   return oc;
 }
 
-const vec = (v) => [v.x, v.y, v.z];
+const vec = (v) => (Array.isArray(v) ? [v[0], v[1], v[2]] : [v.x, v.y, v.z]);
 const positive = (name, value) => {
   if (!(Number.isFinite(value) && value > 0)) throw new Error(`${name} must be a positive number`);
   return value;
@@ -31,6 +31,12 @@ function withGc(fn) {
       }
     }
   }
+}
+
+export function angleBetween(a, b) {
+  const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const mag = Math.hypot(...a) * Math.hypot(...b);
+  return (Math.acos(Math.max(-1, Math.min(1, dot / mag))) * 180) / Math.PI;
 }
 
 export class Session {
@@ -86,7 +92,13 @@ export class Session {
   }
 
   async importStep(buffer, name = 'STEP part') {
-    const shape = await R.importSTEP(new Blob([buffer]));
+    let shape;
+    try {
+      shape = await R.importSTEP(new Blob([buffer]));
+      if (!shape.faces.length) throw new Error('the file contains no solid geometry');
+    } catch (error) {
+      throw new Error(`Could not read this STEP file: ${error.message}`);
+    }
     return this.add({ kind: 'brep', name, shape });
   }
 
@@ -107,8 +119,9 @@ export class Session {
     if (type === 'PLANE') info.normal = vec(face.normalAt());
     if (type === 'CYLINDRE') {
       try {
+        const oc = R.getOC();
         withGc((keep) => {
-          const cyl = keep(keep(new R.getOC().BRepAdaptor_Surface(face.wrapped)).Cylinder());
+          const cyl = keep(keep(new oc.BRepAdaptor_Surface(face.wrapped)).Cylinder());
           info.radius = cyl.Radius();
           const dir = keep(keep(cyl.Axis()).Direction());
           info.axis = [dir.X(), dir.Y(), dir.Z()];
@@ -130,8 +143,9 @@ export class Session {
     }
     if (info.type === 'CIRCLE') {
       try {
+        const oc = R.getOC();
         withGc((keep) => {
-          info.radius = keep(keep(new R.getOC().BRepAdaptor_Curve(edge.wrapped)).Circle()).Radius();
+          info.radius = keep(keep(new oc.BRepAdaptor_Curve(edge.wrapped)).Circle()).Radius();
         });
       } catch {
         /* radius stays null */
@@ -233,9 +247,7 @@ export class Session {
       }
     });
     if (a.type === 'face' && b.type === 'face' && sa.geomType === 'PLANE' && sb.geomType === 'PLANE') {
-      const na = vec(sa.normalAt());
-      const nb = vec(sb.normalAt());
-      out.angle = angleBetween(na, nb);
+      out.angle = angleBetween(vec(sa.normalAt()), vec(sb.normalAt()));
     }
     return out;
   }
@@ -260,13 +272,13 @@ export class Session {
     return this.add({ kind: 'brep', name: `${body.name} (section)`, shape });
   }
 
-  exportStep(ids) {
+  async exportStep(ids) {
     const entries = ids
       .map((id) => this.get(id))
       .filter((b) => b.kind === 'brep')
       .map((b) => ({ shape: b.shape, name: b.name }));
     if (!entries.length) throw new Error('STEP export needs at least one solid body; STL meshes cannot be written as STEP');
-    return R.exportSTEP(entries).arrayBuffer().then((buf) => new Uint8Array(buf));
+    return new Uint8Array(await R.exportSTEP(entries).arrayBuffer());
   }
 
   exportStl(ids, { binary = true, ...quality } = {}) {
@@ -295,15 +307,9 @@ export class Session {
 
   memory() {
     try {
-      return { wasmBytes: R.getOC().HEAPU8.length };
+      return { wasmBytes: R.getOC().wasmMemory.buffer.byteLength };
     } catch {
       return { wasmBytes: null };
     }
   }
-}
-
-export function angleBetween(a, b) {
-  const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const mag = Math.hypot(...a) * Math.hypot(...b);
-  return (Math.acos(Math.max(-1, Math.min(1, dot / mag))) * 180) / Math.PI;
 }

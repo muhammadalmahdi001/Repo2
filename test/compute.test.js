@@ -66,7 +66,7 @@ test('only one job runs at a time', async () => {
   await new Promise((r) => setTimeout(r, 0));
   release();
   await first;
-  assert.equal(await manager.run('fea', {}).then(() => 'ok', () => 'no').then((v) => (release?.(), v)).catch(() => 'x') !== undefined, true);
+  assert.equal(manager.busy, false);
 });
 
 test('refuses to start without consent', async () => {
@@ -115,7 +115,12 @@ test('worker errors and crashes are reported', async () => {
   await assert.rejects(failing.manager.run('fea', {}), (e) => e.code === 'singular' && /constrained/.test(e.message));
   const crashing = harness((w) => w.onerror({ message: 'out of memory' }));
   await assert.rejects(crashing.manager.run('fea', {}), (e) => e.code === 'failed' && /out of memory/.test(e.message));
-  const none = new ComputeManager({ limits, createWorker: () => { throw new Error('no workers here'); } });
+  const none = new ComputeManager({
+    limits,
+    createWorker: () => {
+      throw new Error('no workers here');
+    },
+  });
   await assert.rejects(none.run('fea', {}), (e) => e.code === 'worker');
   assert.equal(none.busy, false);
 });

@@ -35,12 +35,22 @@ export class Store {
   constructor(db) {
     this.db = db;
   }
+
   static async open(factory, name) {
     return new Store(await open(factory, name));
   }
+
+  // Opens one transaction over the named stores and exposes `done`, which settles when it commits.
   tx(stores, mode = 'readonly') {
-    const t = this.db.transaction(stores, mode);
-    return Object.fromEntries([].concat(stores).map((s) => [s, t.objectStore(s)])).__proto__ === undefined ? null : Object.assign(Object.fromEntries([].concat(stores).map((s) => [s, t.objectStore(s)])), { done: new Promise((res, rej) => ((t.oncomplete = res), (t.onerror = () => rej(t.error)), (t.onabort = () => rej(t.error)))) });
+    const names = [].concat(stores);
+    const t = this.db.transaction(names, mode);
+    const handle = Object.fromEntries(names.map((name) => [name, t.objectStore(name)]));
+    handle.done = new Promise((resolve, reject) => {
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    });
+    return handle;
   }
 
   async listProjects() {

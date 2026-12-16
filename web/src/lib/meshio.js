@@ -58,13 +58,22 @@ export function weld(positions) {
     }
     map[i] = id;
   }
+  const remap = new Map();
+  const compact = [];
   const keep = [];
   for (let t = 0; t < corners; t += 3) {
-    const [a, b, c] = [map[t], map[t + 1], map[t + 2]];
-    if (a !== b && b !== c && a !== c) keep.push(a, b, c);
+    const ids = [map[t], map[t + 1], map[t + 2]];
+    if (ids[0] === ids[1] || ids[1] === ids[2] || ids[0] === ids[2]) continue;
+    for (const id of ids) {
+      if (!remap.has(id)) {
+        remap.set(id, compact.length / 3);
+        compact.push(out[3 * id], out[3 * id + 1], out[3 * id + 2]);
+      }
+      keep.push(remap.get(id));
+    }
   }
   if (!keep.length) throw new Error('This STL has only degenerate triangles');
-  return { positions: Float32Array.from(out), indices: Uint32Array.from(keep) };
+  return { positions: Float32Array.from(compact), indices: Uint32Array.from(keep) };
 }
 
 export function meshProperties({ positions, indices }) {
