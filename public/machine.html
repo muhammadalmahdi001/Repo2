@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CADbook machine elements</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font: 15px system-ui;
+        max-width: 40rem;
+        margin: auto;
+        padding: 1rem;
+      }
+      label {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        margin: 0.4rem 0;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td {
+        border-bottom: 1px solid #8886;
+        padding: 0.3rem;
+      }
+      td + td {
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Machine elements</h1>
+    <p><a href="/studio">Studio</a></p>
+    <select id="kind" aria-label="Calculator"></select>
+    <form id="form">
+      <div id="fields"></div>
+      <button>Calculate</button>
+    </form>
+    <p id="status" role="status"></p>
+    <table id="results"></table>
+    <script type="module" src="/machine.js"></script>
+  </body>
+</html>
