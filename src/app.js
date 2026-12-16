@@ -8,6 +8,7 @@ import { analyzeQuadratic } from './quadratic.js';
 import { calculate, listCalculators } from './calculators.js';
 import { partSurface, analyzeSetup, checkSetup } from './faces.js';
 import { analyzeBeam } from './beam.js';
+import { extraRoutes, extraPages } from './extra-routes.js';
 import { SHAPES, sectionProperties } from './sections.js';
 import * as parts from './parts.js';
 import { toStl, toObj, toPly, toVtk, qualityReport, massProperties } from './meshtools.js';
@@ -311,6 +312,7 @@ function buildRoutes({ queue, store }) {
     ['/faces.js', 'faces.js', 'text/javascript'],
     ['/calculators', 'calculators.html', 'text/html'],
     ['/calculators.js', 'calculators.js', 'text/javascript'],
+    ...extraPages,
   ])
     route('GET', path, async () =>
       raw(`${type}; charset=utf-8`, await readFile(new URL(file, page))),
@@ -387,6 +389,7 @@ function buildRoutes({ queue, store }) {
   route('GET', '/api/projects/:id/revisions/:number/report', async ({ params }) =>
     raw('text/html; charset=utf-8', report(await store.load(params.id), params.number)),
   );
+  for (const [method, path, handler] of extraRoutes) route(method, path, handler);
   return routes;
 }
 

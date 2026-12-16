@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CADbook frequencies and buckling</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font: 15px system-ui;
+        max-width: 40rem;
+        margin: auto;
+        padding: 1rem;
+      }
+      label {
+        display: inline-flex;
+        gap: 0.3rem;
+        margin: 0.3rem;
+      }
+      input {
+        width: 6rem;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 0.6rem 0;
+      }
+      td,
+      th {
+        border-bottom: 1px solid #8886;
+        padding: 0.3rem;
+        text-align: left;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Frequencies and buckling</h1>
+    <p><a href="/beam">Beam analyser</a> | <a href="/studio">Studio</a></p>
+    <p>
+      <label>Length mm <input id="length" type="number" value="1000" /></label
+      ><label>E MPa <input id="E" type="number" value="210000" /></label
+      ><label>Density kg/m³ <input id="rho" type="number" value="7850" /></label>
+    </p>
+    <p>
+      <label
+        >Section
+        <select id="shape"></select></label
+      ><span id="dimensions"></span>
+    </p>
+    <p>
+      <label
+        >Left end
+        <select id="left">
+          <option value="fixed">fixed</option>
+          <option value="pin">pinned</option>
+        </select></label
+      ><label
+        >Right end
+        <select id="right">
+          <option value="free">free</option>
+          <option value="pin">pinned</option>
+          <option value="fixed">fixed</option>
+        </select></label
+      >
+    </p>
+    <p><button id="solve">Calculate</button></p>
+    <p id="status" role="status"></p>
+    <table id="frequencies" hidden>
+      <caption>
+        Natural frequencies
+      </caption>
+      <thead>
+        <tr>
+          <th>Mode</th>
+          <th>Hz</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <table id="buckling" hidden>
+      <caption>
+        Euler buckling loads
+      </caption>
+      <thead>
+        <tr>
+          <th>Mode</th>
+          <th>Load N</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <script type="module" src="/modal.js"></script>
+  </body>
+</html>
