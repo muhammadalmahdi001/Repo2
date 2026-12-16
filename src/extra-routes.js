@@ -2,8 +2,11 @@
 import { wallHeatFlow, finHeatFlow } from './thermal.js';
 import { listMachine, machine } from './machine.js';
 import { beamBuckling, beamFrequencies } from './modal.js';
+import { chat } from './ai.js';
 
 export const extraPages = [
+  ['/app.js', 'app.js', 'text/javascript'],
+  ['/logo.svg', 'logo.svg', 'image/svg+xml'],
   ['/modal', 'modal.html', 'text/html'],
   ['/modal.js', 'modal.js', 'text/javascript'],
   ['/thermal', 'thermal.html', 'text/html'],
@@ -22,6 +25,7 @@ const beamInput = (body) => ({
 });
 
 export const extraRoutes = [
+  ['POST', '/api/chat', ({ body }) => chat(body)],
   ['POST', '/api/beam/modal', ({ body }) => beamFrequencies(beamInput(body), { modes: 5 })],
   ['POST', '/api/beam/buckling', ({ body }) => beamBuckling(beamInput(body))],
   ['POST', '/api/thermal/wall', ({ body }) => wallHeatFlow(body)],
