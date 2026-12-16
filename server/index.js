@@ -22,7 +22,7 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-const CSP = [
+export const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
@@ -34,6 +34,11 @@ const CSP = [
   "base-uri 'self'",
   "frame-ancestors 'self'",
 ].join('; ');
+
+// OpenCASCADE's JavaScript glue (Emscripten/embind) builds functions with new Function(). Only the
+// worker scripts get 'unsafe-eval'; the page itself keeps the strict policy above.
+export const WORKER_FILE = /\.worker-[\w-]+\.js$/;
+export const CSP_WORKER = CSP.replace("'wasm-unsafe-eval'", "'wasm-unsafe-eval' 'unsafe-eval'");
 
 const SECURITY = {
   'x-content-type-options': 'nosniff',
@@ -157,6 +162,7 @@ export async function createApp(options = {}) {
       }
     }
     headers['content-length'] = info.size;
+    if (WORKER_FILE.test(file)) headers['content-security-policy'] = CSP_WORKER;
     res.writeHead(200, { ...SECURITY, ...headers });
     if (req.method === 'HEAD') return res.end();
     createReadStream(source).pipe(res);

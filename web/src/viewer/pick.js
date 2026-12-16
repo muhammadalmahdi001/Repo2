@@ -1,6 +1,6 @@
-// Pure helpers shared by the viewer and the workspace.
 export const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
+// Pure helpers shared by the viewer and the workspace.
 // Ranges are sorted by start; returns the range that contains `at`, or -1.
 export function rangeIndex(ranges, at) {
   let lo = 0;
@@ -23,12 +23,12 @@ export const edgeOfVertex = (edgeRanges, vertex) => rangeIndex(edgeRanges, verte
 export function sectionPlane({ axis = 'x', offset = 0, flip = false }) {
   const base = AXES[axis];
   if (!base) throw new Error(`Unknown axis ${axis}`);
-  return { origin: base.map((v) => v * offset), normal: base.map((v) => (flip ? -v : v)) };
+  return { origin: base.map((v) => v * offset), normal: base.map((v) => (flip ? 0 - v : v)) };
 }
 
 // three.js clips where the signed distance is negative, so the normal is negated.
 export function threePlane({ origin, normal }) {
-  return { normal: normal.map((v) => -v), constant: normal[0] * origin[0] + normal[1] * origin[1] + normal[2] * origin[2] };
+  return { normal: normal.map((v) => 0 - v), constant: normal[0] * origin[0] + normal[1] * origin[1] + normal[2] * origin[2] };
 }
 
 export function pointDistance(a, b) {
@@ -49,7 +49,8 @@ export function unionBounds(list) {
 export function fmt(value, digits = 3) {
   if (value === null || value === undefined || !Number.isFinite(value)) return '-';
   const abs = Math.abs(value);
-  if (abs !== 0 && (abs >= 1e7 || abs < 1e-3)) return value.toExponential(digits - 1);
+  if (abs < 1e-9) return '0'; // numerical noise such as 1e-16 is shown as zero
+  if (abs >= 1e7 || abs < 1e-3) return value.toExponential(digits - 1);
   return Number(value.toFixed(digits)).toLocaleString('en-US', { maximumFractionDigits: digits });
 }
 
