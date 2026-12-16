@@ -22,15 +22,16 @@
 | CALC-001 | 15 closed-form calculators with API and page (/calculators) | Built; sample values and API functions tested, page not clicked through |
 | UI-002 | Studio page (/studio): parts, projects, revisions, analysis, report, export | Built; serving tested, not yet clicked through in a browser |
 | MODAL-001 | Beam natural frequencies and Euler buckling loads: solver, API and page (/modal) | Solver tested against closed-form results; API tested over HTTP; page not clicked through |
+| THERM-001 | Steady heat flow: layered flat and pipe walls with films, and straight fins (src/thermal.js, /thermal) | Tested against closed-form results; wall page and API built, fin API only; page not clicked through |
 
 New routes and pages go in src/extra-routes.js (extraRoutes, extraPages) so that app.js stays small.
 
 ## Checkpoint (continue batch 1 from here)
 
-Non-blank lines: backend (src) 2384 of 10,000; frontend (public) 1070 of 5,000. Batch 1 is NOT complete.
+Non-blank lines: backend (src) 2464 of 10,000; frontend (public) 1212 of 5,000. Batch 1 is NOT complete.
 Tests: see node --test; needs gmsh and ccx. Pages not yet clicked through in a browser.
 
-1. Click through /studio, /faces, /beam and /modal in a browser and fix what breaks.
+1. Click through /studio, /faces, /beam, /modal and /thermal in a browser and fix what breaks.
 2. STEP import; sparse storage, limits, running-job cancellation.
-3. Thermal analysis; cited material library.
+3. Thermal stress coupling; cited material library.
 4. 3D viewport, feature tree, results contours.

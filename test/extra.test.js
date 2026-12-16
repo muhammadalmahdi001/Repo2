@@ -37,3 +37,28 @@ test('modal and buckling over HTTP', async () => {
     server.close();
   }
 });
+
+test('heat flow over HTTP', async () => {
+  const server = createApp().listen(0);
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const response = await fetch(`${base}/api/thermal/wall`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        geometry: 'plane',
+        area: 1e6,
+        hInner: 1e9,
+        hOuter: 1e9,
+        tInner: 100,
+        tOuter: 0,
+        layers: [{ thickness: 100, k: 1 }],
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.ok(Math.abs((await response.json()).heatFlowW / 1000 - 1) < 1e-4);
+    assert.equal((await fetch(`${base}/thermal`)).status, 200);
+  } finally {
+    server.close();
+  }
+});

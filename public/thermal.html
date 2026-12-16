@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CADbook heat flow</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font: 15px system-ui;
+        max-width: 40rem;
+        margin: auto;
+        padding: 1rem;
+      }
+      label {
+        display: inline-flex;
+        gap: 0.3rem;
+        margin: 0.3rem;
+      }
+      input {
+        width: 6rem;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 0.6rem 0;
+      }
+      td,
+      th {
+        border-bottom: 1px solid #8886;
+        padding: 0.3rem;
+        text-align: left;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Heat flow through walls and pipes</h1>
+    <p><a href="/beam">Beam analyser</a> | <a href="/studio">Studio</a></p>
+    <p>
+      <label
+        >Shape
+        <select id="geometry">
+          <option value="plane">flat wall</option>
+          <option value="cylinder">pipe wall</option>
+        </select></label
+      >
+    </p>
+    <p id="size"></p>
+    <p id="conditions"></p>
+    <h2>Layers, inside to outside</h2>
+    <div id="layers"></div>
+    <p><button id="add">Add layer</button> <button id="solve">Calculate</button></p>
+    <p id="status" role="status"></p>
+    <table id="result" hidden>
+      <thead>
+        <tr>
+          <th>Step</th>
+          <th>R (K/W)</th>
+          <th>Temperature after (°C)</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <p id="flow"></p>
+    <script type="module" src="/thermal.js"></script>
+  </body>
+</html>

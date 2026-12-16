@@ -1,9 +1,12 @@
 // Routes and pages added after API-002, kept apart so that app.js stays small.
+import { wallHeatFlow, finHeatFlow } from './thermal.js';
 import { beamBuckling, beamFrequencies } from './modal.js';
 
 export const extraPages = [
   ['/modal', 'modal.html', 'text/html'],
   ['/modal.js', 'modal.js', 'text/javascript'],
+  ['/thermal', 'thermal.html', 'text/html'],
+  ['/thermal.js', 'thermal.js', 'text/javascript'],
 ];
 
 const beamInput = (body) => ({
@@ -18,4 +21,6 @@ const beamInput = (body) => ({
 export const extraRoutes = [
   ['POST', '/api/beam/modal', ({ body }) => beamFrequencies(beamInput(body), { modes: 5 })],
   ['POST', '/api/beam/buckling', ({ body }) => beamBuckling(beamInput(body))],
+  ['POST', '/api/thermal/wall', ({ body }) => wallHeatFlow(body)],
+  ['POST', '/api/thermal/fin', ({ body }) => finHeatFlow(body)],
 ];
