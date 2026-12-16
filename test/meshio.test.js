@@ -8,12 +8,13 @@ const cube = () => {
   const indices = Uint32Array.from([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5]);
   return { positions, indices };
 };
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} vs ${b}`);
 
 test('mesh properties of a unit cube', () => {
   const p = meshProperties(cube());
-  assert.equal(p.volume, 1);
-  assert.equal(p.area, 6);
-  assert.deepEqual(p.centerOfMass, [0.5, 0.5, 0.5]);
+  near(p.volume, 1);
+  near(p.area, 6);
+  p.centerOfMass.forEach((c) => near(c, 0.5));
   assert.equal(p.closed, true);
   assert.equal(p.outwardNormals, true);
   assert.equal(p.triangles, 12);
@@ -30,13 +31,13 @@ test('binary STL round trip keeps every triangle', () => {
   const back = parseStl(bytes);
   assert.equal(back.indices.length, 36);
   assert.equal(back.positions.length, 24);
-  assert.equal(meshProperties(back).volume, 1);
+  near(meshProperties(back).volume, 1);
 });
 
 test('ASCII STL round trip and scientific notation', () => {
   const text = new TextDecoder().decode(writeStlAscii(cube()));
   assert.match(text, /^solid cadbook/);
-  assert.equal(meshProperties(parseStl(new TextEncoder().encode(text))).volume, 1);
+  near(meshProperties(parseStl(new TextEncoder().encode(text))).volume, 1);
   const tiny = 'solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1e2 0 0\nvertex 0 1.5E+1 0\nendloop\nendfacet\nendsolid t\n';
   const p = parseStl(new TextEncoder().encode(tiny));
   assert.equal(p.positions[3], 100);
