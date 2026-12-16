@@ -253,9 +253,10 @@ export class CadScene {
       this.caps.add(back, front);
     }
     if (!any) return;
+    // DoubleSide: the quad faces the kept side, but the camera usually looks at it from the cut side.
     const cap = new THREE.Mesh(
       new THREE.PlaneGeometry(size, size),
-      new THREE.MeshBasicMaterial({ color: COLOR.cap, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp })
+      new THREE.MeshBasicMaterial({ color: COLOR.cap, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp })
     );
     cap.renderOrder = 1.1;
     cap.onAfterRender = (renderer) => renderer.clearStencil();
