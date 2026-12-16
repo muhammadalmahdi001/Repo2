@@ -1,10 +1,29 @@
 {
   "name": "cadbook",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "private": true,
   "type": "module",
+  "description": "CADbook: CAD, drawings and simulation that run on each visitor's own device. The server only hosts the app and handles login.",
+  "engines": { "node": ">=20.19" },
   "scripts": {
-    "start": "node src/server.js",
+    "start": "node server/index.js",
+    "dev": "vite web",
+    "build": "vite build web && node scripts/compress.js",
+    "postinstall": "npm run build",
     "test": "node --test",
     "format": "npx prettier@3.3.3 --write ."
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "4.3.4",
+    "jspdf": "2.5.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "replicad": "1.2.2",
+    "replicad-opencascadejs": "1.2.1",
+    "three": "0.170.0",
+    "vite": "5.4.11"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.0.0"
   }
 }

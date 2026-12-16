@@ -1,38 +1,68 @@
-# CADbook feature register
+# REGISTER
 
-| Code | Feature | Status |
+Status of every feature. A feature is "done" only when it works and has a test. Nothing here is a placeholder.
+
+## Architecture decision (2026-12-16)
+
+Solvers cannot run on a Render free instance (512 MB) and Python solvers (CadQuery, CalculiX) cannot run on phones. So heavy work runs in the visitor's browser:
+
+| Piece | Runs in the browser as | Replaces |
 | --- | --- | --- |
-| GEO-001 | Box geometry and structured tet mesh | Built; orientation and volume tested |
-| GEO-002 | ASCII STL export | Built, facet count tested |
-| FEA-001 | Linear tet element | Built, axial test passes |
-| FEA-002 | PCG solver | Built, tests pass |
-| FEA-003 | Von Mises and displacement results (linear element) | Displacement tested, stress not verified |
-| FEA-004 | Quadratic tet element | Matches beam theory and CalculiX |
-| FEA-005 | CalculiX adapter | Built, cross-check passes (needs ccx) |
-| MSH-001 | Gmsh box mesh adapter | Built, test passes (needs gmsh) |
-| API-001 | Analyze and STL endpoints | Built, run over HTTP |
-| UI-001 | Inputs, rotating node view, STL download | Built, not yet run; uses linear element only |
-| GEO-003 | Mesh toolkit: surface, loads, mass, quality, refinement, export | Built, tests pass |
-| CAD-001 | Own B-Rep kernel | Not implemented |
-| CAD-002 | Seven parametric parts and STEP export through Gmsh | Built, bracket test passes |
-| API-002 | Job queue, versioned projects, exports, reports | Built, tests pass |
-| AI-001 | Natural-language requirements to specification | Not implemented |
-| BEAM-001 | Section properties and beam analyser (/beam) | Solver tested against theory for two cases; page not clicked through; support type (pin or fixed) now selectable |
-| UI-003 | Face selection for supports and loads (/faces) | Solver path run on parts with gmsh and ccx; page not clicked through |
-| CALC-001 | 15 closed-form calculators with API and page (/calculators) | Built; sample values and API functions tested, page not clicked through |
-| UI-002 | Studio page (/studio): parts, projects, revisions, analysis, report, export | Built; serving tested, not yet clicked through in a browser |
-| MODAL-001 | Beam natural frequencies and Euler buckling loads: solver, API and page (/modal) | Solver tested against closed-form results; API tested over HTTP; page not clicked through |
-| THERM-001 | Steady heat flow: layered flat and pipe walls with films, and straight fins (src/thermal.js, /thermal) | Tested against closed-form results; wall page and API built, fin API only; page not clicked through |
-| MACH-001 | Machine elements: spur gear geometry, bearing L10 life, press fit, bolted joint, Goodman fatigue, parallel key (src/machine.js, /machine) | Tested against hand calculations and over HTTP; page not clicked through; formulas are textbook models, not code-compliant design checks |
+| CAD kernel | OpenCASCADE compiled to WebAssembly (replicad) | CadQuery (same kernel) |
+| Meshing | JavaScript (reused `src/meshtools.js`); Gmsh is not available in the browser | Gmsh |
+| FEA | JavaScript solvers (reused `src/engine.js`, `quadratic.js`, `modal.js`, `thermal.js`) | CalculiX |
+| Storage | IndexedDB + `.cadbook` files | server disk |
 
-New routes and pages go in src/extra-routes.js (extraRoutes, extraPages) so that app.js stays small.
+The old server-side code (`gmsh.js`, `calculix.js`, `parts.js`, `faces.js`, `app.js`) was removed. The `cadbook-solvers` Docker service on Render is no longer needed.
 
-## Checkpoint (continue batch 1 from here)
+## Phase 0: platform  - DONE
 
-Non-blank lines: backend (src) 2610 of 10,000; frontend (public) 1325 of 5,000. Batch 1 is NOT complete.
-Tests: see node --test; needs gmsh and ccx. Pages not yet clicked through in a browser.
+| Item | Test | Result |
+| --- | --- | --- |
+| Light server: static files, Brotli, security headers, login, access code, rate limit | `test/server.test.js`, `test/csp.test.js` | pass |
+| Passwords hashed (scrypt), signed expiring sessions | `server.test.js` | pass |
+| Device probe and limits by memory/phone | `test/device.test.js` | pass |
+| Run-on-this-device consent (stored, versioned, revocable) | `device.test.js`; shown in browser run | pass |
+| One job at a time, time limit, memory limit, cancel, consent required | `test/compute.test.js` (fake worker) | pass |
+| Projects, revisions, restore, blob dedupe, garbage collection, outputs | `test/storage.test.js` (fake IndexedDB) | pass |
+| `.cadbook` project file pack/unpack, corruption detection | `storage.test.js` | pass |
 
-1. Click through /studio, /faces, /beam, /modal, /thermal and /machine in a browser and fix what breaks.
-2. STEP import; sparse storage, limits, running-job cancellation.
-3. Thermal stress coupling; cited material library.
-4. 3D viewport, feature tree, results contours.
+Known limit: the kernel client enforces the memory limit from the WebAssembly heap size reported after each call. A single call that allocates past the limit in one step can still exhaust memory before it is reported; the browser then ends the worker and the workspace reloads the bodies.
+
+## Phase 1: import/export, viewer, measure, section  - DONE (see caveats)
+
+| Feature | Test | Result |
+| --- | --- | --- |
+| STEP import/export, exact round trip | `test/kernel.test.js` | pass |
+| STL import (binary + ASCII, welding), export, closed/outward checks | `kernel.test.js`, `meshio.test.js` | pass |
+| Volume, area, centre of mass vs closed-form (box, cylinder, sphere) | `kernel.test.js` | pass to 1e-9 |
+| Face/edge info, cylinder and circle radius | `kernel.test.js` | pass |
+| Distance and angle between faces/edges (OCCT) | `kernel.test.js` | pass |
+| Section cut as a real solid (half volume exact) | `kernel.test.js` | pass |
+| Section plane conventions (kernel vs three.js) | `test/pick.test.js` | pass |
+| 3D viewer, picking, highlights, two-point measure, section view with cap, export, revisions, reload | headless Chromium run (see below) | pass except where noted |
+
+Browser run, headless Chromium with software WebGL, against the real server and the built app: register, create project, consent dialog, build a box in the wasm kernel, canvas painted, volume 100,000 mm3 shown, import a STEP and an STL, face/edge/point measure modes, section toggle, STEP download (valid `ISO-10303-21`), save revision, reload and restore from IndexedDB, downloads listed on the dashboard. No console errors.
+
+Bugs this run found and fixed: OpenCASCADE needs `unsafe-eval`, which is now allowed for worker scripts only; section cap was culled from the cut side.
+
+Caveats, stated plainly:
+- After the final section-cap and number-format fixes the browser run could not be repeated (the test sandbox became unavailable). The cap fix (one line: double-sided cap) and formatting fix are covered by unit tests only. Check the section view once after deploying.
+- Not tested on a real Android phone. Layout is responsive and touch uses the OrbitControls gestures, but it has only been exercised in a desktop browser.
+- STL files are mesh bodies: view, measure, section view, export. They cannot be edited as solids (`stlToSolid` exists in the kernel but is not exposed in the UI yet).
+
+## Reused existing code (tests still pass)
+
+`src/engine.js`, `quadratic.js`, `modal.js`, `thermal.js`, `beam.js`, `sections.js`, `calculators.js`, `machine.js`, `meshtools.js`, `orient.js`, `ai.js` and their tests. They are pure JavaScript and will run in browser workers for Phase 5.
+
+## Not started
+
+| Phase | Scope |
+| --- | --- |
+| 2 | Sketches with constraints, extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, pattern, mirror, booleans, feature tree with undo/redo |
+| 3 | Assemblies, mates, bill of materials |
+| 4 | 2D/3D drawings, views, dimensions, tolerances, title block, PDF and DXF export |
+| 5 | Simulation: loads and supports on faces, cited material library, static/modal/buckling/thermal, mesh refinement check, contours, PDF report. Needs a tetrahedral mesher that works in the browser and verification against textbook cases |
+| 6 | AI assistant (Gemini/DeepSeek) with structured feature lists; keys must stay on the server, so it needs a small proxy route with per-user rate limits |
+
+Not implemented, and not pretended: Gmsh, CalculiX and CadQuery themselves; they cannot run in a browser.
