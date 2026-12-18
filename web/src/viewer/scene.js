@@ -7,7 +7,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { edgeOfVertex, faceOfTriangle, threePlane } from './pick.js';
 
-const COLOR = { brep: 0xd8d8d8, mesh: 0xcacaca, edge: 0x111111, hover: 0xa0a0a0, a: 0x000000, b: 0x666666, cap: 0x2a2a2a };
+const COLOR = { brep: 0xe6d8b8, mesh: 0xd9cdb2, edge: 0x1c150a, hover: 0xe3b866, a: 0xf0e6d0, b: 0x9a8f78, cap: 0x8a7a55 };
 
 export class CadScene {
   constructor(container, { onPick, onHover } = {}) {
@@ -23,7 +23,7 @@ export class CadScene {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
-    this.renderer.setClearColor(0xffffff, 1);
+    this.renderer.setClearColor(0x15120d, 1);
     this.renderer.localClippingEnabled = true;
     this.dom = this.renderer.domElement;
     container.appendChild(this.dom);
@@ -33,7 +33,7 @@ export class CadScene {
     this.camera.up.set(0, 0, 1);
     this.camera.position.set(200, -260, 180);
     this.scene.add(this.camera);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 1.15));
+    this.scene.add(new THREE.HemisphereLight(0xfff4dc, 0x4a4030, 1.1));
     const key = new THREE.DirectionalLight(0xffffff, 1.5);
     key.position.set(0.4, 0.3, 1);
     this.camera.add(key);
@@ -91,7 +91,7 @@ export class CadScene {
     this.triadCamera = new THREE.OrthographicCamera(-1.6, 1.6, 1.6, -1.6, 0.1, 10);
     const make = (dir, text) => {
       const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(...dir)]);
-      this.triad.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x000000 })));
+      this.triad.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xf0e6d0 })));
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 64;
       const g = canvas.getContext('2d');
@@ -350,11 +350,11 @@ export class CadScene {
     this.clearGroup(this.markers);
     if (points.length) {
       const geo = new THREE.BufferGeometry().setFromPoints(points.map((p) => new THREE.Vector3(...p)));
-      this.markers.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x000000, size: 11, sizeAttenuation: false, depthTest: false })));
+      this.markers.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xf0e6d0, size: 11, sizeAttenuation: false, depthTest: false })));
     }
     if (line) {
       const geometry = new LineSegmentsGeometry().setPositions([...line[0], ...line[1]]);
-      const mat = new LineMaterial({ color: 0x000000, linewidth: 2, resolution: this.resolution, depthTest: false });
+      const mat = new LineMaterial({ color: 0xf0e6d0, linewidth: 2, resolution: this.resolution, depthTest: false });
       this.markers.add(new LineSegments2(geometry, mat));
     }
     this.markers.children.forEach((c) => (c.renderOrder = 5));
