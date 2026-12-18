@@ -27,7 +27,7 @@ after(async () => {
 });
 
 test('OpenCASCADE needs eval, so only worker scripts may use it', async () => {
-  assert.ok(!CSP.includes('unsafe-eval'));
+  assert.ok(!/'unsafe-eval'/.test(CSP));
   assert.match(CSP_WORKER, /'wasm-unsafe-eval' 'unsafe-eval'/);
   assert.ok(WORKER_FILE.test('/x/assets/kernel.worker-BGiqFKzL.js'));
   assert.ok(!WORKER_FILE.test('/x/assets/index-BWV5DDu3.js'));
