@@ -243,9 +243,9 @@ test('dragging: a fixed drag point is honoured while the rest follows', () => {
   near(P(out.sketch, r.points[3]).y, 9);
 });
 
-test('a 60-point constrained polyline solves quickly', () => {
+test('a 60-point polyline drawn near its dimensions solves quickly', () => {
   const s = newSketch();
-  const ids = Array.from({ length: 60 }, (_, i) => addPoint(s, i * 3 + (i % 2), (i % 3) * 0.5));
+  const ids = Array.from({ length: 60 }, (_, i) => addPoint(s, i * 2.2 + 0.1 * (i % 2), 0.15 * (i % 3)));
   addConstraint(s, { type: 'fixed', p: ids[0], x: 0, y: 0 });
   for (let i = 0; i < 59; i++) {
     const l = addLine(s, ids[i], ids[i + 1]);
@@ -254,5 +254,35 @@ test('a 60-point constrained polyline solves quickly', () => {
   const t0 = Date.now();
   const out = solveSketch(s);
   assert.equal(out.ok, true);
-  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+  assert.ok(Date.now() - t0 < 3000, `took ${Date.now() - t0} ms`);
+  for (let i = 0; i < 59; i++) {
+    const a = P(out.sketch, ids[i]);
+    const b = P(out.sketch, ids[i + 1]);
+    near(Math.hypot(b.x - a.x, b.y - a.y), 2, 1e-6);
+  }
+});
+
+test('editing a dimension of a solved sketch re-solves in a few steps', () => {
+  const s = newSketch();
+  const r = addRectangle(s, 0, 0, 40, 20);
+  addConstraint(s, { type: 'fixed', p: r.points[0], x: 0, y: 0 });
+  addConstraint(s, { type: 'length', line: r.lines[0], value: 40 });
+  const h = addConstraint(s, { type: 'length', line: r.lines[1], value: 20 });
+  let out = solveSketch(s);
+  assert.equal(out.dof, 0);
+  const edited = JSON.parse(JSON.stringify(out.sketch));
+  edited.constraints.find((c) => c.id === h).value = 35;
+  out = solveSketch(edited);
+  assert.equal(out.state, 'fully-constrained');
+  assert.ok(out.iterations < 15, `${out.iterations} iterations`);
+  near(P(out.sketch, r.points[2]).y, 35);
+  near(P(out.sketch, r.points[2]).x, 40);
+});
+
+test('a chain drawn at twice its dimensions still converges', () => {
+  const s = newSketch();
+  const ids = Array.from({ length: 30 }, (_, i) => addPoint(s, i * 3 + (i % 2), (i % 3) * 0.5));
+  addConstraint(s, { type: 'fixed', p: ids[0], x: 0, y: 0 });
+  for (let i = 0; i < 29; i++) addConstraint(s, { type: 'length', line: addLine(s, ids[i], ids[i + 1]), value: 2 });
+  assert.equal(solveSketch(s).ok, true);
 });

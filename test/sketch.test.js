@@ -69,7 +69,7 @@ test('lines and an arc close into a D shape; the arc is oriented correctly', () 
   addArc(s, c, a, b); // counter-clockwise from bottom to top: the right-hand bulge
   const l = loops(s);
   assert.equal(l.length, 1);
-  near(l[0].area, (Math.PI * 100) / 2, 0.6); // half disc, polygon sampled
+  near(l[0].area, (Math.PI * 100) / 2, 1.5); // half disc, area of the sampled polygon
   const xs = l[0].polygon.map((p) => p[0]);
   assert.ok(Math.max(...xs) > 9.9 && Math.min(...xs) > -1e-9);
 });

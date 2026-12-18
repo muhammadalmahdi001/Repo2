@@ -2,6 +2,7 @@
 // This file is environment-neutral so it runs in a Web Worker in the browser and in Node tests.
 import * as R from 'replicad';
 import { parseStl, meshProperties, mergeMeshes, writeStlAscii, writeStlBinary } from '../lib/meshio.js';
+import { evaluateModel } from '../model/evaluate.js';
 
 export const MESH_QUALITY = { tolerance: 0.05, angularTolerance: 0.1 };
 
@@ -134,7 +135,12 @@ export class Session {
   }
 
   describeEdge(edge, index) {
-    const info = { index, type: edge.geomType, length: R.measureLength(edge), radius: null, start: null, end: null };
+    const info = { index, type: edge.geomType, length: R.measureLength(edge), radius: null, start: null, end: null, mid: null };
+    try {
+      info.mid = vec(edge.pointAt(0.5));
+    } catch {
+      /* mid stays null */
+    }
     try {
       info.start = vec(edge.startPoint);
       info.end = vec(edge.endPoint);
@@ -291,6 +297,20 @@ export class Session {
     if (!meshes.length) throw new Error('Nothing to export');
     const merged = mergeMeshes(meshes);
     return binary ? writeStlBinary(merged) : writeStlAscii(merged);
+  }
+
+  // Rebuilds the parametric model: drops the bodies of the previous build and registers the new ones.
+  // `upTo` stops before that feature index (used while a feature is being edited).
+  buildModel(model, options = {}) {
+    for (const id of this.modelIds ?? []) this.dispose(id);
+    const { bodies, status } = evaluateModel(model, options);
+    this.modelIds = [];
+    const summaries = bodies.map((b) => {
+      const summary = this.add({ kind: 'brep', name: b.name, shape: b.shape });
+      this.modelIds.push(summary.id);
+      return { ...summary, key: b.key };
+    });
+    return { bodies: summaries, status };
   }
 
   dispose(id) {
