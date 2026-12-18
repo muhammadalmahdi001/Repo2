@@ -89,8 +89,9 @@ function buildSystem(sketch, extra = []) {
   const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
   const dotp = (a, b) => a[0] * b[0] + a[1] * b[1];
 
-  const rows = []; // { label, fn(x) -> number[] }
-  const push = (label, fn) => rows.push({ label, fn });
+  const rows = []; // { label, type, fn(x) -> number[] }
+  let currentType = 'internal';
+  const push = (label, fn) => rows.push({ label, type: currentType, fn });
 
   // Arcs keep both end points on the same circle.
   for (const e of sketch.entities) {
@@ -116,6 +117,7 @@ function buildSystem(sketch, extra = []) {
     const who = `Constraint ${c.id ?? c.type}`;
     const label = c.id ?? c.type;
     if (!(c.type in CONSTRAINTS)) throw new Error(`${who}: unknown type ${c.type}`);
+    currentType = c.type;
     switch (c.type) {
       case 'coincident':
         need(c.p, ['point'], who);
@@ -289,12 +291,15 @@ function buildSystem(sketch, extra = []) {
   for (const e of sketch.entities)
     if (e.type === 'circle') push(`radius>0:${e.id}`, (x) => [Math.min(x[slot.get(e.id)], 0) * 10]);
 
+  currentType = 'internal';
   const labels = [];
-  const sizes = [];
+  const types = [];
   for (const r of rows) {
     const n = r.fn(x0).length;
-    sizes.push(n);
-    for (let i = 0; i < n; i++) labels.push(r.label);
+    for (let i = 0; i < n; i++) {
+      labels.push(r.label);
+      types.push(r.type);
+    }
   }
   const fn = (x) => {
     const out = new Float64Array(labels.length);
@@ -302,7 +307,7 @@ function buildSystem(sketch, extra = []) {
     for (const r of rows) for (const v of r.fn(x)) out[k++] = v;
     return out;
   };
-  return { fn, labels, x0, slot, byId, n: x0.length, m: labels.length };
+  return { fn, labels, types, x0, slot, byId, n: x0.length, m: labels.length };
 }
 
 function positive(c, who) {
@@ -396,7 +401,65 @@ export function rank(J, m, n, relTol = 1e-7) {
   return r;
 }
 
-export function solveSketch(sketch, { maxIterations = 200, fixPoints = null } = {}) {
+// Levenberg-Marquardt with Nielsen's damping update. F maps the unknowns to residuals.
+function lm(F, start, n, m, maxIterations) {
+  let x = Float64Array.from(start);
+  let r = F(x);
+  let err = norm2(r);
+  let lambda = 1e-3;
+  let nu = 2;
+  let iterations = 0;
+  for (; iterations < maxIterations && err > 1e-10; iterations++) {
+    const J = jacobian(F, x, m);
+    const A = new Float64Array(n * n);
+    const g = new Float64Array(n);
+    for (let i = 0; i < m; i++)
+      for (let a = 0; a < n; a++) {
+        const ja = J[i * n + a];
+        if (ja === 0) continue;
+        g[a] += ja * r[i];
+        for (let b = 0; b <= a; b++) A[a * n + b] += ja * J[i * n + b];
+      }
+    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) A[a * n + b] = A[b * n + a];
+    let accepted = false;
+    for (let tries = 0; tries < 40 && !accepted; tries++) {
+      const M = Float64Array.from(A);
+      // Plain Levenberg damping: constraint gradients are normalised to O(1), and unlike Marquardt
+      // scaling this keeps directions the constraints do not control from amplifying gradient noise.
+      for (let a = 0; a < n; a++) M[a * n + a] += lambda;
+      const delta = cholesky(M, g.map((v) => -v), n);
+      if (delta) {
+        const trial = x.map((v, i) => v + delta[i]);
+        const rt = F(trial);
+        const et = norm2(rt);
+        // Nielsen's gain ratio: actual versus predicted reduction of the squared residual.
+        let predicted = 0;
+        for (let a = 0; a < n; a++) predicted += delta[a] * (lambda * delta[a] - g[a]);
+        const rho = predicted > 0 ? (err * err - et * et) / predicted : -1;
+        if (et < err && rho > 0) {
+          const improvement = err - et;
+          x = trial;
+          r = rt;
+          err = et;
+          lambda = Math.max(lambda * Math.max(1 / 3, 1 - (2 * rho - 1) ** 3), 1e-7);
+          nu = 2;
+          accepted = true;
+          if (improvement < 1e-15) iterations = maxIterations;
+        }
+      }
+      if (!accepted) {
+        lambda *= nu;
+        nu *= 2;
+      }
+    }
+    if (!accepted) break;
+  }
+  return { x, err, iterations };
+}
+
+const CONVERGED = 1e-7;
+
+export function solveSketch(sketch, { maxIterations = 400, fixPoints = null } = {}) {
   // fixPoints: { pointId: [x, y] } holds points still while the user drags something else.
   const extra = fixPoints ? Object.entries(fixPoints).map(([p, [x, y]]) => ({ id: `drag:${p}`, type: 'fixed', p, x, y })) : [];
   const sys = buildSystem(sketch, extra);
@@ -405,52 +468,37 @@ export function solveSketch(sketch, { maxIterations = 200, fixPoints = null } = 
   let iterations = 0;
   let residual = 0;
   if (n > 0 && m > 0) {
-    let r = fn(x);
-    let err = norm2(r);
-    let lambda = 1e-3;
-    for (; iterations < maxIterations && err > 1e-11; iterations++) {
-      const J = jacobian(fn, x, m);
-      const A = new Float64Array(n * n);
-      const g = new Float64Array(n);
-      for (let i = 0; i < m; i++)
-        for (let a = 0; a < n; a++) {
-          const ja = J[i * n + a];
-          if (ja === 0) continue;
-          g[a] += ja * r[i];
-          for (let b = 0; b <= a; b++) A[a * n + b] += ja * J[i * n + b];
+    let best = lm(fn, x, n, m, maxIterations);
+    iterations = best.iterations;
+    // Continuation: when many dimensions are far from their targets the problem is too nonlinear to
+    // solve in one go, so move the targets from the current values to the final values in stages.
+    if (best.err > CONVERGED) {
+      const r0 = fn(sys.x0);
+      const shifted = sys.types.map((t) => t === 'fixed' || DIMENSIONS.has(t));
+      if (shifted.some(Boolean)) {
+        const stages = 12;
+        let warm = Float64Array.from(sys.x0);
+        let last = null;
+        for (let stage = 1; stage <= stages; stage++) {
+          const keep = 1 - stage / stages;
+          const offset = r0.map((v, i) => (shifted[i] ? v * keep : 0));
+          const staged = (z) => fn(z).map((v, i) => v - offset[i]);
+          last = lm(staged, warm, n, m, 120);
+          iterations += last.iterations;
+          warm = last.x;
         }
-      for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) A[a * n + b] = A[b * n + a];
-      let accepted = false;
-      for (let tries = 0; tries < 25 && !accepted; tries++) {
-        const M = Float64Array.from(A);
-        for (let a = 0; a < n; a++) M[a * n + a] += lambda * (A[a * n + a] + 1e-9);
-        const delta = cholesky(M, g.map((v) => -v), n);
-        if (delta) {
-          const trial = x.map((v, i) => v + delta[i]);
-          const rt = fn(trial);
-          const et = norm2(rt);
-          if (et < err) {
-            const improvement = err - et;
-            x = trial;
-            r = rt;
-            err = et;
-            lambda = Math.max(lambda / 4, 1e-12);
-            accepted = true;
-            if (improvement < 1e-15) iterations = maxIterations;
-          }
-        }
-        if (!accepted) lambda *= 5;
+        if (last && last.err < best.err) best = { x: last.x, err: last.err, iterations };
       }
-      if (!accepted) break;
     }
-    residual = err;
+    x = best.x;
+    residual = best.err;
   }
 
   const J = n && m ? jacobian(fn, x, m) : new Float64Array(0);
   const r = n && m ? rank(J, m, n) : 0;
-  const ok = residual < 1e-7;
-  const dof = ok ? n - r : n - r;
-  const redundant = ok ? m - r - (sys.labels.filter((l) => l.startsWith('radius>0:')).length) : 0;
+  const ok = residual < CONVERGED;
+  const dof = n - r;
+  const redundant = ok ? m - r - sys.labels.filter((l) => l.startsWith('radius>0:')).length : 0;
   let conflicts = [];
   if (!ok) {
     const res = fn(x);
