@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Icon, BlueprintArt } from '../ui/icons.jsx';
 
 export default function Login({ config, onSession, api }) {
   const modes = [];
@@ -27,9 +28,24 @@ export default function Login({ config, onSession, api }) {
   }
 
   return (
-    <div className="login">
-      <img src="/logo.svg" alt="CADbook" />
-      <div className="tabs">
+    <div className="auth">
+      <div className="auth-brand">
+        <div className="auth-art"><BlueprintArt /></div>
+        <div className="logo" role="img" aria-label="CADbook" />
+        <div className="pitch">
+          <h1>Design anything. <em>Just describe it.</em></h1>
+          <p className="lead">CADbook turns a description or a specification into a 3D model and an engineering drawing.</p>
+          <ul className="auth-points">
+            <li><Icon name="sparkle" />AI that writes real CAD, for any object</li>
+            <li><Icon name="upload" />Upload PDF or Word specifications</li>
+            <li><Icon name="chip" />Heavy work runs on your own device</li>
+          </ul>
+        </div>
+        <span />
+      </div>
+      <div className="auth-form"><div className="auth-card">
+      <h2>{mode === 'register' ? 'Create your account' : 'Welcome back'}</h2>
+      <div className="seg block" style={{ margin: '14px 0' }}>
         {modes.map(([id, text]) => (
           <button key={id} className={mode === id ? 'on' : ''} type="button" onClick={() => { setMode(id); setError(''); }}>{text}</button>
         ))}
@@ -53,6 +69,7 @@ export default function Login({ config, onSession, api }) {
         {config.offline && <p className="muted">The login server could not be reached.</p>}
       </form>
       <p className="muted">CADbook runs CAD and simulation on your own device. The server only hosts this app and checks your login.</p>
+      </div></div>
     </div>
   );
 }
