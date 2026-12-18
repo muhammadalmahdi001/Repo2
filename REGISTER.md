@@ -66,3 +66,20 @@ Caveats, stated plainly:
 | 6 | AI assistant (Gemini/DeepSeek) with structured feature lists; keys must stay on the server, so it needs a small proxy route with per-user rate limits |
 
 Not implemented, and not pretended: Gmsh, CalculiX and CadQuery themselves; they cannot run in a browser.
+
+## AutoDraw AI, drawing sheets and new screens (branch `autodraw-ai`)
+
+Built and tested:
+- AutoDraw writes a CAD program (JavaScript for replicad/OpenCASCADE) for any object; there is no fixed part list. The program runs in the visitor's browser in its own worker (`web/src/kernel/autodraw.worker.js`), never on the server. Examples in `src/cadexamples.js` (plate, flange, shaft with keyway, 24-blade rotor, bolted housing, simplified turbofan) are worked examples only. Every example and every reference snippet in the AI prompt is executed against real OpenCASCADE in `test/autokernel.test.js`; closed-form volumes match.
+- Drawing sheet (`src/drawing.js`): three views from real hidden-line projection of the solid, overall dimensions, detected holes/bosses table, parts list with estimated mass, title block. Replicad's camera names are inverted for our purposes (`'bottom'` is the true top view, `'left'` the true right-side view); tests lock the orientation on an asymmetric part.
+- Gemini proxy `POST /api/ai/autodraw` (`server/ai.js`): key only in `GEMINI_API_KEY` on the server, model list in `GEMINI_MODELS`/`GEMINI_MODEL` with fallback on 429/5xx, per-user and global rate limits, server-side syntax check with one repair retry, uploaded-document text passed as untrusted data. 8 route tests with a stand-in Gemini.
+- Document upload: PDF (pdf.js) and DOCX (mammoth) are read in the browser (`web/src/lib/docs.js`); only text goes to the server. Parsers build and load, but upload of real PDF/DOCX files has NOT been exercised in a browser yet.
+- Screens: Login, Home, AutoDraw (chat, upload, 3D, drawing, parts, program editor), Projects, Simulate (beam statics, natural frequencies, buckling, closed-form checks), Library, Settings. Headless Chromium run: register, consent, stand-in AI reply, real OpenCASCADE build, drawing and 3D shown, Simulate results match textbook values (cantilever tip deflection 1.4881 mm, stress 18.75 MPa).
+
+Known limits and untested:
+- Not a complete sandbox for AI code: it runs in a Web Worker with network/DOM names shadowed and CSP `connect-src 'self'`, but a hostile program could still burn CPU or memory (the worker is killed at the time and memory limits).
+- The live Gemini API has not been called (no key available in the build environment); model IDs come from Google's docs and may change. Free-tier quotas and data-use terms must be checked by the owner.
+- "Open in 3D workspace" (STEP hand-off) and PNG/STEP/STL download were not clicked in the browser run. No PDF export of the sheet yet (SVG and PNG only).
+- Not simulated: CFD, combustion, 3D FEA of AutoDraw solids. A jet engine can be modelled and drawn part by part, not simulated as a whole.
+- Mobile layout checked only at 390 px wide in headless Chromium.
+- `test/machine.test.js` and `test/quadratic.test.js` fail at baseline: they import `src/app.js` and `src/gmsh.js`, which no longer exist in this repository. Not touched.

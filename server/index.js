@@ -6,6 +6,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Auth, HttpError, Limiter } from './auth.js';
+import { Assistant, DEFAULT_MODELS } from './ai.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MIME = {
@@ -83,6 +84,14 @@ export async function createApp(options = {}) {
     maxUsers: Number(env.MAX_USERS) || 500,
   }).init();
   const failures = new Limiter(10, 10 * 60000);
+  // AutoDraw assistant (Gemini). The key stays on the server; limits protect the free quota.
+  const assistant = new Assistant({
+    key: env.GEMINI_API_KEY,
+    models: env.GEMINI_MODELS || env.GEMINI_MODEL || DEFAULT_MODELS,
+    fetcher: options.aiFetcher ?? fetch,
+    perUser: { max: Number(env.AI_USER_RPM) || 6, windowMs: 60_000 },
+    overall: { max: Number(env.AI_RPM) || 10, windowMs: 60_000 },
+  });
   const ip = (req) => String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
 
   const config = () => ({
@@ -93,6 +102,7 @@ export async function createApp(options = {}) {
     persistentAccounts: auth.persistent,
     stableSessions: auth.secretFromEnv,
     compute: 'client',
+    ai: assistant.info(),
   });
 
   async function api(req, res, url) {
@@ -102,6 +112,11 @@ export async function createApp(options = {}) {
     if (route === 'GET /api/auth/me') {
       const p = auth.authenticate(req);
       return sendJson(res, 200, { user: { id: p.sub, name: p.name, email: p.email, mode: p.mode } });
+    }
+    if (route === 'POST /api/ai/autodraw') {
+      const p = auth.authenticate(req);
+      const body = await readJson(req, 200_000);
+      return sendJson(res, 200, await assistant.autodraw({ userId: p.sub, messages: body.messages, script: body.script, error: body.error, documents: body.documents }));
     }
     const login = {
       'POST /api/auth/register': (body) => auth.register(body),
@@ -180,7 +195,7 @@ export async function createApp(options = {}) {
       sendJson(res, status, { error: status === 500 ? 'Server error' : error.message });
     }
   });
-  return { server, auth };
+  return { server, auth, assistant };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

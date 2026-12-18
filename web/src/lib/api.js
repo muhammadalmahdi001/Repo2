@@ -26,6 +26,7 @@ export const register = (body) => request('/api/auth/register', { method: 'POST'
 export const login = (body) => request('/api/auth/login', { method: 'POST', body });
 export const loginWithCode = (body) => request('/api/auth/code', { method: 'POST', body });
 export const whoami = (token) => request('/api/auth/me', { token });
+export const askAutodraw = (token, body) => request('/api/ai/autodraw', { method: 'POST', body, token });
 
 export function loadSession(storage = globalThis.localStorage) {
   try {
