@@ -3,7 +3,7 @@ import opencascade from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
 import { initKernel, Session } from './kernel.js';
 
-const ALLOWED = new Set(['primitive', 'importStep', 'importStl', 'stlToSolid', 'display', 'measure', 'faceInfo', 'edgeInfo', 'relation', 'section', 'exportStep', 'exportStl', 'dispose', 'list', 'memory']);
+const ALLOWED = new Set(['primitive', 'importStep', 'importStl', 'stlToSolid', 'display', 'measure', 'faceInfo', 'edgeInfo', 'relation', 'section', 'exportStep', 'exportStl', 'dispose', 'list', 'memory', 'buildModel']);
 let session = null;
 
 function buffers(value, found = new Set(), depth = 0) {

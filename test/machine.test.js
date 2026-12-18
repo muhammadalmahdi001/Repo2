@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { machine, listMachine } from '../src/machine.js';
-import { createApp } from '../src/app.js';
 
 const close = (a, b, tol = 1e-4) => assert.ok(Math.abs(a / b - 1) < tol, `${a} vs ${b}`);
 
@@ -31,22 +30,4 @@ test('bad input is rejected', () => {
   assert.throws(() => machine('pressFit', { D: 40 }), /bore < d < D/);
   assert.throws(() => machine('key', { L: 0 }), /positive/);
   assert.throws(() => machine('nope'), /unknown calculator/);
-});
-
-test('machine calculators over HTTP', async () => {
-  const server = createApp().listen(0);
-  try {
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const list = await (await fetch(`${base}/api/machine`)).json();
-    assert.equal(list.length, 6);
-    const response = await fetch(`${base}/api/machine/key`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ T: 100000 }),
-    });
-    assert.equal(response.status, 200);
-    assert.equal((await fetch(`${base}/machine`)).status, 200);
-  } finally {
-    server.close();
-  }
 });

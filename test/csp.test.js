@@ -1,4 +1,4 @@
-import test, { before, after } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ let root;
 let server;
 let base;
 
-before(async () => {
+test.before(async () => {
   root = await mkdtemp(join(tmpdir(), 'cadbook-csp-'));
   await mkdir(join(root, 'dist', 'assets'), { recursive: true });
   await writeFile(join(root, 'dist', 'index.html'), '<!doctype html>');
@@ -21,13 +21,13 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-after(async () => {
+test.after(async () => {
   server.close();
   await rm(root, { recursive: true, force: true });
 });
 
 test('OpenCASCADE needs eval, so only worker scripts may use it', async () => {
-  assert.ok(!CSP.includes('unsafe-eval'));
+  assert.ok(!/'unsafe-eval'/.test(CSP));
   assert.match(CSP_WORKER, /'wasm-unsafe-eval' 'unsafe-eval'/);
   assert.ok(WORKER_FILE.test('/x/assets/kernel.worker-BGiqFKzL.js'));
   assert.ok(!WORKER_FILE.test('/x/assets/index-BWV5DDu3.js'));

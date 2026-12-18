@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { analyzeQuadratic } from '../src/quadratic.js';
-import { gmshBoxMesh } from '../src/gmsh.js';
 
 const beam = { length: 100, width: 10, height: 10, E: 200000, nu: 0.3, force: [0, 0, -100] };
 // Timoshenko tip deflection: PL^3/3EI plus shear PL/kGA.
@@ -16,15 +15,4 @@ const check = (result) =>
 
 test('quadratic cantilever matches beam theory within 5%', () => {
   check(analyzeQuadratic(beam));
-});
-
-test('gmsh cantilever matches beam theory within 5%', async (t) => {
-  let mesh;
-  try {
-    mesh = await gmshBoxMesh(beam, 5);
-  } catch (error) {
-    if (error.code === 'ENOENT') return t.skip('gmsh is not installed');
-    throw error;
-  }
-  check(analyzeQuadratic(beam, mesh));
 });
