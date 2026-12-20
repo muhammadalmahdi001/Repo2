@@ -8,6 +8,7 @@ import AutoDraw from './pages/AutoDraw.jsx';
 import Library from './pages/Library.jsx';
 import Simulate from './pages/Simulate.jsx';
 import Device from './pages/Device.jsx';
+import EngineeringAsk from './pages/EngineeringAsk.jsx';
 import { Icon } from './ui/icons.jsx';
 import Workspace from './pages/Workspace.jsx';
 
@@ -65,7 +66,7 @@ export default function App() {
 
   const match = /^#\/p\/([\w-]+)/.exec(hash);
   const route = match ? 'workspace' : (/^#\/(\w+)/.exec(hash)?.[1] ?? 'home');
-  const NAV = [['home', 'home', 'Home'], ['autodraw', 'sparkle', 'AutoDraw'], ['projects', 'folder', 'Projects'], ['simulate', 'chip', 'Simulate'], ['library', 'library', 'Library'], ['device', 'info', 'Settings']];
+  const NAV = [['home', 'home', 'Home'], ['ask', 'wand', 'Ask'], ['autodraw', 'sparkle', 'AutoDraw'], ['projects', 'folder', 'Projects'], ['simulate', 'chip', 'Simulate'], ['library', 'library', 'Library'], ['device', 'info', 'Settings']];
   const openExample = (ex) => {
     setSeed(ex);
     go('#/autodraw');
@@ -73,6 +74,7 @@ export default function App() {
   const initials = session.user.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   const page =
     route === 'workspace' ? <Workspace key={match[1]} projectId={match[1]} /> :
+    route === 'ask' ? <EngineeringAsk config={config} /> :
     route === 'autodraw' ? <AutoDraw config={config} seed={seed} onSeedUsed={() => setSeed(null)} /> :
     route === 'projects' ? <Projects /> :
     route === 'simulate' ? <Simulate /> :
@@ -98,8 +100,8 @@ export default function App() {
         <div className="main">
           <JobBar />
           <div className="content">{page}</div>
-          <nav className="tabbar">
-            {NAV.slice(0, 5).map(([id, icon, label]) => <a key={id} href={id === 'home' ? '#/' : `#/${id}`} className={route === id ? 'on' : ''}><Icon name={icon} /><span>{label}</span></a>)}
+          <nav className="tabbar" style={{ gridTemplateColumns: "repeat(6, 1fr)" }}>
+            {NAV.slice(0, 6).map(([id, icon, label]) => <a key={id} href={id === 'home' ? '#/' : `#/${id}`} className={route === id ? 'on' : ''}><Icon name={icon} /><span>{label}</span></a>)}
           </nav>
         </div>
       </div>
