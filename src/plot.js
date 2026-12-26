@@ -9,7 +9,7 @@ export function plotToSvg(output) {
   const see = (x, y) => {
     box = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
   };
-  for (const line of String(output).split('\n').slice(0, 20000)) {
+  for (const line of String(output).split('\n').slice(0, 200_000)) {
     const [word = '', ...rest] = line.trim().split(/[\s,]+/);
     const cmd = word.toUpperCase();
     if (cmd === 'COLOR' && COLOR.test(rest[0] ?? '')) ink = rest[0];

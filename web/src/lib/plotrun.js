@@ -35,8 +35,8 @@ export async function runDrawing(language, code) {
   try {
     return await new Promise((resolve, reject) => {
       timer = setTimeout(
-        () => reject(new Error('The program ran longer than 10 seconds')),
-        10000,
+        () => reject(new Error('The program ran longer than 60 seconds')),
+        60000,
       );
       worker.onmessage = ({ data }) =>
         data.error ? reject(new Error(data.error)) : resolve(data.output);

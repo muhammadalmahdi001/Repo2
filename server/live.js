@@ -64,8 +64,8 @@ let compilers = null;
 export async function runProgram({ language, code }, fetcher = fetch) {
   const lang = LANGS[language];
   if (!lang) throw new HttpError(400, 'Unsupported language');
-  if (typeof code !== 'string' || !code.trim() || code.length > 40000)
-    throw new HttpError(400, 'Paste a program of up to 40,000 characters');
+  if (typeof code !== 'string' || !code.trim() || code.length > 60_000_000)
+    throw new HttpError(400, 'Paste a program of up to 60 million characters');
   const json = async (url, init) => {
     const res = await fetcher(url, { ...init, signal: AbortSignal.timeout(60000) });
     if (!res.ok) throw new HttpError(502, `The code runner answered ${res.status}`);
@@ -90,5 +90,5 @@ export async function runProgram({ language, code }, fetcher = fetch) {
         out.compiler_error || out.program_error || out.signal || 'The program failed',
       ).slice(0, 3000),
     );
-  return { output: String(out.program_output ?? '').slice(0, 400000), compiler: found.name };
+  return { output: String(out.program_output ?? '').slice(0, 8_000_000), compiler: found.name };
 }

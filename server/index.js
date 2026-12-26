@@ -119,18 +119,18 @@ export async function createApp(options = {}) {
     }
     if (route === 'POST /api/ai/autodraw') {
       const p = auth.authenticate(req);
-      const body = await readJson(req, 200_000);
+      const body = await readJson(req, 100_000_000);
       return sendJson(res, 200, await assistant.autodraw({ userId: p.sub, messages: body.messages, script: body.script, error: body.error, documents: body.documents }));
     }
     if (route === 'POST /api/run') {
       const p = auth.authenticate(req);
       if (runs.blocked(p.sub)) throw new HttpError(429, 'Too many runs. Wait a minute.');
       runs.hit(p.sub);
-      return sendJson(res, 200, await runProgram(await readJson(req, 200_000)));
+      return sendJson(res, 200, await runProgram(await readJson(req, 100_000_000)));
     }
     if (route === 'POST /api/ai/autodraw/stream') {
       const p = auth.authenticate(req);
-      const b = await readJson(req, 200_000);
+      const b = await readJson(req, 100_000_000);
       const stop = new AbortController();
       res.on('close', () => stop.abort());
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
