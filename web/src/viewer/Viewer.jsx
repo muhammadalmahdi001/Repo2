@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { CadScene } from './scene.js';
+import { PartColorScene as CadScene } from './partcolors.js';
 
 // React wrapper around CadScene. `labels` are {id, point, text} anchored in world space.
 const Viewer = forwardRef(function Viewer({ onPick, onHover, labels = [], children }, ref) {
