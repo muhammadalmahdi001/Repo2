@@ -19,5 +19,5 @@ export class PartColorScene extends CadScene {
 PartColorScene.prototype.publishBodies = function () {
   globalThis.cadbookBodies = () => [...this.bodies.values()]
     .filter((b) => b.group.visible && b.display.kind !== 'mesh')
-    .map((b) => ({ positions: b.display.positions, indices: b.display.indices, color: b.mesh.material.color.getHex() }));
+    .map((b) => ({ positions: b.display.positions, indices: b.display.indices, color: b.mesh.material.color.getHex(), edges: b.display.edgePositions }));
 };
