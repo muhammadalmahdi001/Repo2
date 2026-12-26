@@ -36,9 +36,9 @@ export default function Login({ config, onSession, api }) {
           <h1>Design anything. <em>Just describe it.</em></h1>
           <p className="lead">CADbook turns a description or a specification into a 3D model and an engineering drawing.</p>
           <ul className="auth-points">
-            <li><Icon name="sparkle" />AI that writes real CAD, for any object</li>
+            <li><Icon name="ruler" />Real CAD for any object</li>
             <li><Icon name="upload" />Upload PDF or Word specifications</li>
-            <li><Icon name="chip" />Heavy work runs on your own device</li>
+            <li><Icon name="chip" />Simulation and drawings</li>
           </ul>
         </div>
         <span />
@@ -64,11 +64,10 @@ export default function Login({ config, onSession, api }) {
         {error && <div className="err">{error}</div>}
         <div className="row"><button className="on" disabled={busy}>{busy ? 'Please wait' : mode === 'register' ? 'Create account' : 'Continue'}</button></div>
         {config.persistentAccounts === false && mode !== 'code' && (
-          <p className="muted">This server keeps accounts in memory only, so they may need to be created again after the server restarts. Your projects stay in your own browser.</p>
+          <p className="muted">Accounts may need to be created again after a server restart.</p>
         )}
         {config.offline && <p className="muted">The login server could not be reached.</p>}
       </form>
-      <p className="muted">CADbook runs CAD and simulation on your own device. The server only hosts this app and checks your login.</p>
       </div></div>
     </div>
   );
