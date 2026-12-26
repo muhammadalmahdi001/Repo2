@@ -19,10 +19,6 @@ export default function Library({ onOpen }) {
         <div>
           <div className="eyebrow">Library</div>
           <h1>Examples and materials</h1>
-          <p>
-            These are worked examples, not a list of what AutoDraw can do. It can design
-            anything that OpenCASCADE can model. Open one to see its program and change it.
-          </p>
         </div>
       </div>
       <div className="pgrid">
@@ -39,7 +35,7 @@ export default function Library({ onOpen }) {
             <p className="muted">{ex.ask}</p>
             <div className="actions-row">
               <button className="on small" onClick={() => onOpen(ex)}>
-                Open in AutoDraw
+                Open in Draw
               </button>
             </div>
           </div>

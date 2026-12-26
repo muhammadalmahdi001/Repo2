@@ -18,13 +18,12 @@ export default function Home({ config }) {
         <div className="eyebrow">Welcome back, {user.name.split(' ')[0]}</div>
         <h1>Design anything. Just describe it.</h1>
         <p className="lead">
-          Tell AutoDraw what you need, or upload a specification. It builds the 3D model and the
-          engineering drawing. Everything heavy runs on your own device.
+          Describe it or upload a specification.
         </p>
         <div className="row">
           <button className="on" onClick={() => go('#/autodraw')}>
-            <Icon name="sparkle" />
-            Start with AutoDraw
+            <Icon name="ruler" />
+            Start drawing
           </button>
           <button onClick={() => go('#/projects')}>Open a project</button>
         </div>
@@ -32,8 +31,8 @@ export default function Home({ config }) {
       <div className="actions">
         {[
           [
-            'sparkle',
-            'AutoDraw',
+            'ruler',
+            'Draw',
             'Describe or upload a spec, get a model and a drawing.',
             '#/autodraw',
           ],
@@ -59,7 +58,7 @@ export default function Home({ config }) {
         <div className="empty">
           <Icon name="folder" size={28} />
           <p className="muted">
-            No projects yet. Make something with AutoDraw and open it in 3D to start one.
+            No projects yet. 
           </p>
         </div>
       )}
@@ -83,10 +82,10 @@ export default function Home({ config }) {
       </div>
       <div className="stats">
         <div className="stat">
-          <div className="muted">AI assistant</div>
+          <div className="muted">Drawing service</div>
           <span className={`pill ${ai?.enabled ? 'good' : 'warn'}`}>
             <span className="dot" />
-            {ai?.enabled ? 'On' : 'Needs a Gemini key'}
+            {ai?.enabled ? 'On' : 'Off'}
           </span>
         </div>
         <div className="stat">

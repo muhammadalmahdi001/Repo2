@@ -5,13 +5,24 @@ import { useApp } from '../ui/app.jsx';
 import { Icon } from '../ui/icons.jsx';
 import Viewer from '../viewer/Viewer.jsx';
 import { KernelClient } from '../kernel/client.js';
-import { askAutodraw, loadSession } from '../lib/api.js';
+import { streamAutodraw, loadSession } from '../lib/api.js';
 import { DOC_ACCEPT, extractText } from '../lib/docs.js';
 import { createDesignProject } from '../lib/useData.js';
 import { humanSize, safeName, saveBytes } from '../lib/download.js';
 import { buildSheet, toSvg } from '@solvers/drawing.js';
 import { EXAMPLES } from '@solvers/cadexamples.js';
 import { go } from '../App.jsx';
+import LiveSheet from '../ui/LiveSheet.jsx';
+import { LANGUAGES, runDrawing } from '../lib/plotrun.js';
+import { plotToSvg } from '@solvers/plot.js';
+
+// The program inside a half-received JSON reply.
+function peek(raw) {
+  const m = /"script"\s*:\s*"/.exec(raw);
+  if (!m) return '';
+  const body = raw.slice(m.index + m[0].length).split(/(?<!\\)"\s*}/)[0];
+  return body.replace(/\\(n|t|"|\\)/g, (_, c) => ({ n: '\n', t: '\t' })[c] ?? c);
+}
 
 const SUGGESTIONS = [
   'A flanged pipe elbow, 50 mm bore, 4 bolt holes per flange',
@@ -60,6 +71,32 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
   const fileRef = useRef(null);
   const kernelRef = useRef(null);
   const ai = config?.ai;
+  const [live, setLive] = useState({ thinking: '', raw: '' });
+  const [queued, setQueued] = useState('');
+  const [stopped, setStopped] = useState(false);
+  const [language, setLanguage] = useState('javascript');
+  const [code, setCode] = useState(LANGUAGES.javascript[1]);
+  const abort = useRef(null);
+  const partial = useRef('');
+  useEffect(() => () => abort.current?.abort(), []);
+  const stop = () => abort.current?.abort();
+
+  const drawCode = async () => {
+    setBusy(true);
+    setError('');
+    setStatus('Running your program');
+    try {
+      setSvg(plotToSvg(await runDrawing(language, code)));
+      setDesign(null);
+      setSheetMeta(null);
+      setCentre('drawing');
+      setTab('sheet');
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy(false);
+    setStatus('');
+  };
 
   useEffect(() => () => kernelRef.current?.kill(null), []);
   useEffect(() => {
@@ -138,6 +175,11 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
       let history = [...messages, { role: 'user', content }];
       setMessages(history);
       setInput('');
+      setStopped(false);
+      const carried = partial.current;
+      partial.current = '';
+      let raw = '';
+      abort.current = new AbortController();
       try {
         const token = loadSession()?.token;
         let current = code;
@@ -146,12 +188,25 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
           setStatus(
             attempt ? `Fixing the program (try ${attempt} of ${MAX_REPAIRS})` : 'Thinking',
           );
-          const reply = await askAutodraw(token, {
-            messages: history.map(({ role, content: c }) => ({ role, content: c })),
-            script: current || null,
-            error: runError || null,
-            documents: docs.map(({ name, text: t }) => ({ name, text: t })),
-          });
+          raw = '';
+          setLive({ thinking: '', raw: '' });
+          const reply = await streamAutodraw(
+            token,
+            {
+              partial: carried || null,
+              messages: history.map(({ role, content: c }) => ({ role, content: c })),
+              script: current || null,
+              error: runError || null,
+              documents: docs.map(({ name, text: t }) => ({ name, text: t })),
+            },
+            (type, delta) => {
+              if (type === 'code') raw += delta;
+              setLive((l) =>
+                type === 'code' ? { ...l, raw } : { ...l, thinking: l.thinking + delta },
+              );
+            },
+            abort.current.signal,
+          );
           if (!reply.script) {
             setMessages([...history, { role: 'assistant', content: reply.message }]);
             return;
@@ -202,7 +257,10 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
           }
         }
       } catch (e) {
-        setError(e.message ?? String(e));
+        if (abort.current.signal.aborted) {
+          partial.current = peek(raw) || carried;
+          setStopped(true);
+        } else setError(e.message ?? String(e));
       } finally {
         setBusy(false);
         setStatus('');
@@ -210,6 +268,21 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
     },
     [busy, docs, messages, run, script],
   );
+
+  useEffect(() => {
+    if (busy || !queued) return;
+    setQueued('');
+    send(queued);
+  }, [busy, queued, send]);
+
+  // Sending while it is still working interrupts it and applies the correction.
+  const submit = () => {
+    if (!input.trim()) return;
+    if (!busy) return send(input);
+    setQueued(input);
+    setInput('');
+    stop();
+  };
 
   // A template or example opens with its program already in place.
   useEffect(() => {
@@ -319,11 +392,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
     setBusy(true);
     try {
       const bytes = await kernelCall('exportStep', [visibleIds()], 'Preparing the project');
-      const project = await createDesignProject(
-        store,
-        design.title || 'AutoDraw design',
-        bytes,
-      );
+      const project = await createDesignProject(store, design.title || 'Drawing', bytes);
       go(`#/p/${project.id}`);
     } finally {
       setBusy(false);
@@ -333,6 +402,9 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
     kernelRef.current?.kill(null);
     viewer.current?.scene?.clear();
     setMessages([]);
+    setLive({ thinking: '', raw: '' });
+    setStopped(false);
+    partial.current = '';
     setScript('');
     setDraft('');
     setDesign(null);
@@ -363,8 +435,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
 
       <section className="ad-col chat-col">
         <div className="ad-head">
-          <Icon name="sparkle" />
-          <h2>AutoDraw</h2>
+          <h2>Draw</h2>
           <button
             className="small ghost"
             onClick={reset}
@@ -373,27 +444,9 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
             New design
           </button>
         </div>
-        {off && (
-          <div className="ai-state">
-            <Icon name="info" />
-            <div>
-              <b>The AI is not switched on yet.</b>
-              <br />
-              The server owner sets <code>GEMINI_API_KEY</code> (a free Gemini key) in the
-              Render dashboard. You can still open the examples in the Library and edit their
-              programs.
-            </div>
-          </div>
-        )}
+        {off && <div className="err">Drawing from a description is unavailable.</div>}
         <div className="chat">
           <div className="msgs">
-            {!messages.length && (
-              <div className="muted" style={{ padding: '4px 2px' }}>
-                Describe any object, machine or assembly. Give sizes if you have them, or upload
-                a specification (PDF or Word) and I will read it. I write a real CAD program,
-                your browser builds it, and the drawing sheet is made from the solid.
-              </div>
-            )}
             {messages.map((m, i) => (
               <div key={i} className={`msg ${m.role}`}>
                 <div className="bubble" style={{ whiteSpace: 'pre-wrap' }}>
@@ -417,6 +470,39 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
                   <span className="muted">{status || 'Working'}…</span>
                 </div>
               </div>
+            )}
+            {(live.thinking || live.raw) && (
+              <details className="msg assistant" open>
+                <summary>Live workspace</summary>
+                {[live.thinking, peek(live.raw)].map(
+                  (t, i) =>
+                    t && (
+                      <pre
+                        key={i}
+                        ref={(el) => el && (el.scrollTop = el.scrollHeight)}
+                        style={{
+                          maxHeight: 180,
+                          overflow: 'auto',
+                          whiteSpace: 'pre-wrap',
+                          fontSize: 12,
+                          opacity: i ? 1 : 0.7,
+                        }}
+                      >
+                        {t}
+                      </pre>
+                    ),
+                )}
+              </details>
+            )}
+            {busy && (
+              <button className="small" onClick={stop}>
+                Stop
+              </button>
+            )}
+            {stopped && !busy && (
+              <button className="small on" onClick={() => send(input || 'Continue.')}>
+                Continue
+              </button>
             )}
             <div ref={msgsEnd} />
           </div>
@@ -464,7 +550,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
             className="composer"
             onSubmit={(e) => {
               e.preventDefault();
-              send(input);
+              submit();
             }}
           >
             <input
@@ -488,29 +574,30 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={design ? 'Ask for a change…' : 'Describe what to design…'}
+              placeholder={
+                busy
+                  ? 'Type a correction…'
+                  : design
+                    ? 'Ask for a change…'
+                    : 'Describe what to draw…'
+              }
               rows={1}
               style={{ minHeight: 40 }}
               maxLength={4000}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  send(input);
+                  submit();
                 }
               }}
             />
-            <button
-              className="on iconbtn"
-              aria-label="Send"
-              disabled={busy || off || !input.trim()}
-            >
+            <button className="on iconbtn" aria-label="Send" disabled={off || !input.trim()}>
               <Icon name="send" />
             </button>
           </form>
           {docs.length > 0 && (
             <p className="field-hint" style={{ padding: '0 14px 10px' }}>
-              Document text is sent to Google Gemini with your next message. On the free Gemini
-              tier, Google may use it to improve its products. Leave out anything confidential.
+              Documents are sent to an external model. Leave out confidential files.
             </p>
           )}
         </div>
@@ -567,21 +654,11 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
             }}
           >
             {svg ? (
-              <div
-                className="paper"
-                style={{ cursor: 'zoom-in' }}
-                title="Click to enlarge"
-                onClick={() => setZoom(true)}
-                dangerouslySetInnerHTML={{ __html: svg }}
-              />
+              <LiveSheet svg={svg} onZoom={() => setZoom(true)} />
             ) : (
               <div className="empty">
                 <Icon name="ruler" size={30} />
-                <h3>No design yet</h3>
-                <p className="muted">
-                  The engineering drawing appears here, with views, dimensions, hole table and
-                  parts list.
-                </p>
+                <h3>No drawing yet</h3>
               </div>
             )}
           </div>
@@ -621,6 +698,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
             {[
               ['parts', 'Parts'],
               ['program', 'Program'],
+              ['code', 'My code'],
             ].map(([id, t]) => (
               <button
                 key={id}
@@ -633,11 +711,6 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
           </div>
         </div>
         <div className="ad-body">
-          {panel === 'parts' && !design && (
-            <p className="muted" style={{ marginTop: 14 }}>
-              Parts appear here after a design is built.
-            </p>
-          )}
           {panel === 'parts' && design && (
             <>
               <h3 style={{ marginTop: 14 }}>{design.title || 'Design'}</h3>
@@ -674,21 +747,46 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
                   {design.notes}
                 </div>
               )}
-              <div className="note" style={{ marginTop: 12 }}>
-                The AI describes geometry only. Volumes are computed from the solid; strength
-                and behaviour are checked in Simulate. Check every design before it is made.
-              </div>
               {features.length > 0 && (
                 <p className="muted">{features.length} features detected.</p>
               )}
             </>
           )}
+          {panel === 'code' && (
+            <div style={{ display: 'grid', gap: 8, marginTop: 14 }}>
+              <select
+                value={language}
+                onChange={(e) => {
+                  setLanguage(e.target.value);
+                  setCode(LANGUAGES[e.target.value][1]);
+                }}
+              >
+                {Object.entries(LANGUAGES).map(([id, [label]]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                spellCheck={false}
+                maxLength={40000}
+                style={{ minHeight: 280, fontFamily: 'var(--mono)', fontSize: 12.5 }}
+              />
+              <span className="faint">
+                {language === 'javascript' ? 'Call' : 'Print'}: LINE x1 y1 x2 y2 · CIRCLE x y r
+                · ARC x y r a b · RECT x y w h · POLY x y … · DOT x y · TEXT x y words · COLOR
+                name
+                {language !== 'javascript' && ' · runs on wandbox.org'}
+              </span>
+              <button className="on" onClick={drawCode} disabled={busy || !code.trim()}>
+                Draw
+              </button>
+            </div>
+          )}
           {panel === 'program' && (
             <>
-              <p className="muted" style={{ marginTop: 14 }}>
-                This is the program the AI wrote (JavaScript for the replicad CAD library). Edit
-                it yourself and press Build, or ask the AI to change it.
-              </p>
               <textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}

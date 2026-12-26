@@ -6,6 +6,7 @@ import { chat } from '../src/ai.js';
 import { EXAMPLES, SNIPPETS } from '../src/cadexamples.js';
 import { LIMITS, compile } from '../web/src/kernel/script.js';
 import { HttpError, Limiter } from './auth.js';
+import { deepseekStream } from './live.js';
 
 export const DEFAULT_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash-lite'];
 export const DOC_LIMITS = { files: 5, perFile: 24000, total: 60000 };
@@ -90,6 +91,7 @@ export function cleanDocuments(documents) {
 export class Assistant {
   constructor({
     key,
+    deepseek = {},
     models = DEFAULT_MODELS,
     fetcher = fetch,
     perUser = { max: 6, windowMs: 60_000 },
@@ -100,27 +102,49 @@ export class Assistant {
       .map((m) => m.trim())
       .filter(Boolean);
     this.fetcher = fetcher;
+    this.deepseek = {
+      key: String(deepseek.key ?? '').trim(),
+      base: (deepseek.base || 'https://api.sandbase.ai/v1').replace(/\/$/, ''),
+      model: deepseek.model || 'deepseek/deepseek-v4.1-flash',
+    };
     this.perUser = new Limiter(perUser.max, perUser.windowMs);
     this.overall = new Limiter(overall.max, overall.windowMs);
   }
 
   get enabled() {
-    return Boolean(this.key);
+    return Boolean(this.key || this.deepseek.key);
   }
 
   info() {
     return {
       enabled: this.enabled,
-      provider: 'gemini',
-      model: this.models[0],
+      provider: this.deepseek.key ? 'deepseek' : 'gemini',
+      model: this.deepseek.key ? this.deepseek.model : this.models[0],
       docLimits: DOC_LIMITS,
       scriptLimit: LIMITS.maxCodeChars,
     };
   }
 
-  async call(messages, context) {
+  async call(messages, context, { onDelta, signal } = {}) {
     let last = null;
-    for (const model of this.models) {
+    if (this.deepseek.key) {
+      try {
+        const system = `${AUTODRAW_PROMPT}\n\n${context}`;
+        const reply = await deepseekStream(
+          this.deepseek,
+          { system, messages, onDelta, signal },
+          this.fetcher,
+        );
+        return { reply, model: this.deepseek.model };
+      } catch (error) {
+        console.error(
+          `Draw: DeepSeek failed (${error.status ?? error.name}): ${clip(error.message, 160)}`,
+        );
+        last = error;
+        if (signal?.aborted || !this.key) this.fail(error);
+      }
+    }
+    for (const model of this.key ? this.models : []) {
       try {
         const { reply } = await chat(
           {
@@ -144,6 +168,10 @@ export class Assistant {
         if (!(RETRY_NEXT_MODEL.has(error.status) || error.name === 'TimeoutError')) break;
       }
     }
+    this.fail(last);
+  }
+
+  fail(last) {
     const status = last?.status;
     if (status === 429)
       throw new HttpError(
@@ -162,11 +190,11 @@ export class Assistant {
 
   // messages: [{role, content}], script: the program on screen (or null), error: what happened when the
   // browser ran the last program (or null), documents: [{name, text}] extracted in the browser.
-  async autodraw({ userId, messages, script, error, documents }) {
+  async autodraw({ userId, messages, script, error, documents, partial, onDelta, signal }) {
     if (!this.enabled)
       throw new HttpError(
         503,
-        'The AI assistant is not set up on this server (GEMINI_API_KEY is missing).',
+        'The AI assistant is not set up on this server (DEEPSEEK_API_KEY or GEMINI_API_KEY is missing).',
       );
     if (!Array.isArray(messages) || !messages.length)
       throw new HttpError(400, 'Write a message first');
@@ -196,9 +224,13 @@ export class Assistant {
       parts.push(
         `--- DOCUMENT DATA START: ${d.name} ---\n${d.text}\n--- DOCUMENT DATA END ---`,
       );
+    if (partial)
+      parts.push(
+        `You were interrupted while writing this program. Apply the user's correction and continue:\n${clip(partial, LIMITS.maxCodeChars)}`,
+      );
     const context = parts.join('\n\n');
 
-    let { reply, model } = await this.call(turns, context);
+    let { reply, model } = await this.call(turns, context, { onDelta, signal });
     let parsed = extractJson(reply);
     for (let attempt = 0; attempt < 2; attempt++) {
       if (
@@ -235,6 +267,7 @@ export class Assistant {
           },
         ],
         context,
+        { onDelta, signal },
       ));
       parsed = extractJson(reply);
     }

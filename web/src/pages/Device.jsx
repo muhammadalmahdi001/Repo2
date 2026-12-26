@@ -41,8 +41,8 @@ export default function Device({ config }) {
           </dd>
           <dt>Server</dt>
           <dd>{config.offline ? 'unreachable' : `v${config.version}, does no CAD work`}</dd>
-          <dt>AI assistant</dt>
-          <dd>{ai?.enabled ? `on (${ai.model})` : 'off: no GEMINI_API_KEY on the server'}</dd>
+          <dt>Drawing service</dt>
+          <dd>{ai?.enabled ? 'on' : 'off'}</dd>
         </dl>
         <div className="row">
           {consent ? (
@@ -55,10 +55,7 @@ export default function Device({ config }) {
         </div>
       </div>
       <div className="note" style={{ marginTop: 14 }}>
-        The AI runs on Google Gemini through the server, which keeps the key secret. When you
-        use it, your messages and any document text you upload are sent to Google. On the free
-        Gemini tier Google may use them to improve its products, so do not upload confidential
-        specifications.
+        Requests and uploaded text go to an external model. Do not upload confidential files.
       </div>
     </main>
   );

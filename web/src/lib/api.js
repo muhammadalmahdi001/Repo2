@@ -28,6 +28,30 @@ export const loginWithCode = (body) => request('/api/auth/code', { method: 'POST
 export const whoami = (token) => request('/api/auth/me', { token });
 export const askAutodraw = (token, body) => request('/api/ai/autodraw', { method: 'POST', body, token });
 
+export async function streamAutodraw(token, body, onDelta, signal) {
+  const res = await fetch('/api/ai/autodraw/stream', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) throw new Error('The connection closed early. Try again.');
+    const lines = (buffer + value).split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      const { type, data } = JSON.parse(line);
+      if (type === 'done') return data;
+      if (type === 'error') throw new Error(data);
+      onDelta(type, data);
+    }
+  }
+}
+
 export function loadSession(storage = globalThis.localStorage) {
   try {
     const s = JSON.parse(storage.getItem(KEY));
