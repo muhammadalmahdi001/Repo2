@@ -1,29 +1,45 @@
 // Adds NVIDIA's Kimi model between DeepSeek (first) and Gemini (last). Loaded with `node --import`.
 // The key is read from NVIDIA_API_KEY on the server and is never stored in the repository.
 import { Assistant, AUTODRAW_PROMPT } from './ai.js';
+import { deepseekStream } from './live.js';
 
-const URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const BASE = 'https://integrate.api.nvidia.com/v1';
 const original = Assistant.prototype.call;
 
-async function kimi(self, messages, context, signal) {
-  const timeout = AbortSignal.timeout(120_000);
+// Streams the answer, so a long program is not cut off while the model is still writing it.
+// Gives up only after 90 s of silence (or the helper's overall limit of 240 s).
+async function kimi(self, messages, context, { signal, onDelta }) {
   const model = process.env.NVIDIA_MODEL || 'moonshotai/kimi-k3.1-pro';
-  const res = await self.fetcher(URL, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${process.env.NVIDIA_API_KEY.trim()}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'system', content: `${AUTODRAW_PROMPT}\n\n${context}` }, ...messages],
-      max_tokens: 16384,
-      reasoning_effort: 'low',
-      stream: false,
-    }),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-  if (!res.ok) throw Object.assign(new Error(`Kimi returned ${res.status}`), { status: res.status });
-  const reply = (await res.json()).choices?.[0]?.message?.content;
-  if (!reply) throw new Error('Kimi sent an empty reply');
-  return { reply, model };
+  const idle = new AbortController();
+  let timer;
+  const alive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => idle.abort(new DOMException('no output for 90 s', 'TimeoutError')), 90_000);
+  };
+  // NVIDIA takes reasoning_effort, not the `reasoning` object, and needs room for a whole program.
+  const fetcher = (url, init) => {
+    const { reasoning, ...body } = JSON.parse(init.body);
+    return self.fetcher(url, { ...init, body: JSON.stringify({ ...body, reasoning_effort: 'low', max_tokens: 16384 }) });
+  };
+  alive();
+  try {
+    const reply = await deepseekStream(
+      { base: BASE, key: process.env.NVIDIA_API_KEY.trim(), model },
+      {
+        system: `${AUTODRAW_PROMPT}\n\n${context}`,
+        messages,
+        signal: AbortSignal.any([idle.signal, ...(signal ? [signal] : [])]),
+        onDelta: (...delta) => {
+          alive();
+          onDelta?.(...delta);
+        },
+      },
+      fetcher,
+    );
+    return { reply, model };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 Assistant.prototype.call = async function call(messages, context, options = {}) {
@@ -38,11 +54,11 @@ Assistant.prototype.call = async function call(messages, context, options = {}) 
     }
   }
   try {
-    const result = await kimi(this, messages, context, options.signal);
+    const result = await kimi(this, messages, context, options);
     console.log(`Draw: answered by ${result.model}`);
     return result;
   } catch (error) {
-    console.error(`Draw: Kimi failed (${error.status ?? error.name}): ${error.message.slice(0, 160)}`);
+    console.error(`Draw: Kimi failed (${error.status ?? error.name}): ${error.message.replace('DeepSeek', 'Kimi').slice(0, 160)}`);
     if (options.signal?.aborted || !this.key) this.fail(error);
   }
   return only({ deepseek: { ...this.deepseek, key: '' } });
