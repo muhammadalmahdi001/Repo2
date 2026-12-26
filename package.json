@@ -8,7 +8,7 @@
     "node": ">=20.19"
   },
   "scripts": {
-    "start": "node server/index.js",
+    "start": "node --import ./server/kimi.js server/index.js",
     "dev": "vite web",
     "build": "vite build web && node scripts/compress.js",
     "postinstall": "npm run build",
