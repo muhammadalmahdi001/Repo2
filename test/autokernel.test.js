@@ -108,7 +108,7 @@ test('programs that are wrong fail with a message the assistant can act on', () 
   );
   assert.throws(() => runScript(R, 'return R.makeCylinder(-5, 10);'), /error/i);
   assert.throws(() => compile(' '.repeat(10)), /no CAD program/);
-  assert.throws(() => compile('x'.repeat(50000)), /too long/);
+  assert.throws(() => compile('x'.repeat(60_000_001)), /too long/);
 });
 
 test('programs cannot reach the network or the worker itself by name', () => {

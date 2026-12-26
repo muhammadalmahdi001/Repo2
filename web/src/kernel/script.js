@@ -29,7 +29,7 @@ const HIDDEN = [
   'process',
 ];
 
-export const LIMITS = { maxParts: 300, maxCodeChars: 40000 };
+export const LIMITS = { maxParts: 300, maxCodeChars: 60_000_000 };
 
 // replicad's translate/rotate/mirror/scale destroy the shape they are called on, so a program that
 // reuses a blade or a bolt in a loop fails with "This object has been deleted". Programs are written
