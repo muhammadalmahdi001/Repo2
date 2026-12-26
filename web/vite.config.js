@@ -19,11 +19,25 @@ const logo = () => ({
   },
 });
 
+// Adds the PDF and Report buttons beside AutoDraw's SVG export.
+const sheetButtons = () => ({
+  name: 'cadbook-sheet-buttons',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!id.endsWith('/pages/AutoDraw.jsx')) return null;
+    const anchor = '<button className="small" onClick={exportSvg}';
+    if (!code.includes(anchor)) this.error('AutoDraw export button not found');
+    const add = [['cadbookPdf', 'PDF'], ['cadbookReport', 'Report']].map(([fn, label]) =>
+      `<button className="small" onClick={() => globalThis.${fn}?.()} disabled={!svg}>${label}</button>`).join('');
+    return code.replace(anchor, () => add + anchor);
+  },
+});
+
 export default defineConfig({
   root: here('.'),
-  plugins: [react(), logo()],
+  plugins: [sheetButtons(), react(), logo()],
   // Solver modules from the original CADbook code are pure JavaScript and are reused in the browser.
-  resolve: { alias: { '@solvers/drawing.js': here('../src/machining.js'), '@solvers': here('../src') } },
+  resolve: { alias: { '@solvers/drawing.js': here('../src/final.js'), '@solvers': here('../src') } },
   build: { outDir: 'dist', emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 6000, assetsInlineLimit: 0 },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['replicad-opencascadejs'] },
