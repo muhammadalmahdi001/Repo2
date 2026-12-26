@@ -31,6 +31,7 @@ const SUGGESTIONS = [
   'A two-spool turbofan engine with nacelle, fan, compressor, combustor and turbine',
 ];
 const MAX_REPAIRS = 2;
+const BIG_PASTE = 100_000; // longer pastes are held aside, because a text box that size freezes phones
 const key = (user) => `cadbook-autodraw-${user.id}`;
 
 function readSaved(user) {
@@ -76,6 +77,20 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
   const [stopped, setStopped] = useState(false);
   const [language, setLanguage] = useState('javascript');
   const [code, setCode] = useState(LANGUAGES.javascript[1]);
+  const [bigText, setBigText] = useState('');
+  const [bigCode, setBigCode] = useState('');
+  const holdBig = (set) => (e) => {
+    const text = e.clipboardData.getData('text');
+    if (text.length <= BIG_PASTE) return;
+    e.preventDefault();
+    set((held) => held + text);
+  };
+  const heldChip = (text, clear) =>
+    text && (
+      <button type="button" className="small" onClick={() => clear('')}>
+        Pasted {text.length.toLocaleString('en-US')} characters ✕
+      </button>
+    );
   const abort = useRef(null);
   const partial = useRef('');
   useEffect(() => () => abort.current?.abort(), []);
@@ -86,7 +101,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
     setError('');
     setStatus('Running your program');
     try {
-      setSvg(plotToSvg(await runDrawing(language, code)));
+      setSvg(plotToSvg(await runDrawing(language, bigCode || code)));
       setDesign(null);
       setSheetMeta(null);
       setCentre('drawing');
@@ -103,7 +118,10 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
     msgsEnd.current?.scrollIntoView({ block: 'end' });
   }, [messages, busy]);
   useEffect(() => {
-    writeSaved(user, { messages: messages.slice(-30), script });
+    writeSaved(user, {
+      messages: messages.slice(-30).map((m) => ({ ...m, content: m.content.slice(0, 4000) })),
+      script: script.length < 1_000_000 ? script : '',
+    });
   }, [user, messages, script]);
 
   // A fresh worker for every run: a design that leaks memory is gone when the run ends.
@@ -194,7 +212,10 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
             token,
             {
               partial: carried || null,
-              messages: history.map(({ role, content: c }) => ({ role, content: c })),
+              messages: history.slice(-8).map(({ role, content: c }, i, all) => ({
+                role,
+                content: i === all.length - 1 ? c : c.slice(0, 4000),
+              })),
               script: current || null,
               error: runError || null,
               documents: docs.map(({ name, text: t }) => ({ name, text: t })),
@@ -277,10 +298,12 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
 
   // Sending while it is still working interrupts it and applies the correction.
   const submit = () => {
-    if (!input.trim()) return;
-    if (!busy) return send(input);
-    setQueued(input);
+    const text = [input, bigText].filter(Boolean).join('\n');
+    if (!text.trim()) return;
+    setBigText('');
     setInput('');
+    if (!busy) return send(text);
+    setQueued(text);
     stop();
   };
 
@@ -450,7 +473,9 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
             {messages.map((m, i) => (
               <div key={i} className={`msg ${m.role}`}>
                 <div className="bubble" style={{ whiteSpace: 'pre-wrap' }}>
-                  {m.content}
+                  {m.content.length > 2000
+                    ? `${m.content.slice(0, 2000)}… (${m.content.length.toLocaleString('en-US')} characters)`
+                    : m.content}
                 </div>
                 {m.failed && (
                   <button
@@ -546,6 +571,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
               {error}
             </div>
           )}
+          {heldChip(bigText, setBigText)}
           <form
             className="composer"
             onSubmit={(e) => {
@@ -583,7 +609,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
               }
               rows={1}
               style={{ minHeight: 40 }}
-              maxLength={4000}
+              onPaste={holdBig(setBigText)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
@@ -591,7 +617,11 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
                 }
               }}
             />
-            <button className="on iconbtn" aria-label="Send" disabled={off || !input.trim()}>
+            <button
+              className="on iconbtn"
+              aria-label="Send"
+              disabled={off || !(input.trim() || bigText)}
+            >
               <Icon name="send" />
             </button>
           </form>
@@ -771,7 +801,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 spellCheck={false}
-                maxLength={40000}
+                onPaste={holdBig(setBigCode)}
                 style={{ minHeight: 280, fontFamily: 'var(--mono)', fontSize: 12.5 }}
               />
               <span className="faint">
@@ -780,7 +810,12 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
                 name
                 {language !== 'javascript' && ' · runs on wandbox.org'}
               </span>
-              <button className="on" onClick={drawCode} disabled={busy || !code.trim()}>
+              {heldChip(bigCode, setBigCode)}
+              <button
+                className="on"
+                onClick={drawCode}
+                disabled={busy || !(bigCode || code).trim()}
+              >
                 Draw
               </button>
             </div>
@@ -792,7 +827,6 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
                 onChange={(e) => setDraft(e.target.value)}
                 spellCheck={false}
                 style={{ minHeight: 320, fontFamily: 'var(--mono)', fontSize: 12.5 }}
-                maxLength={40000}
               />
               <div className="row">
                 <button

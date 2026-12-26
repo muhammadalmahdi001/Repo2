@@ -7,6 +7,7 @@ import { EXAMPLES, SNIPPETS } from '../src/cadexamples.js';
 import { LIMITS, compile } from '../web/src/kernel/script.js';
 import { HttpError, Limiter } from './auth.js';
 import { deepseekStream } from './live.js';
+import { DIRECT, MAX_MESSAGE, condense } from './big.js';
 
 export const DEFAULT_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash-lite'];
 export const DOC_LIMITS = { files: 5, perFile: 24000, total: 60000 };
@@ -200,13 +201,21 @@ export class Assistant {
       throw new HttpError(400, 'Write a message first');
     const turns = messages
       .slice(-8)
-      .map((m) => ({
+      .map((m, i, all) => ({
         role: m?.role === 'assistant' ? 'assistant' : 'user',
-        content: clip(m?.content, 4000).trim(),
+        content: clip(m?.content, i === all.length - 1 ? MAX_MESSAGE + 1 : 4000).trim(),
       }))
       .filter((m) => m.content);
     if (!turns.length || turns[turns.length - 1].role !== 'user')
       throw new HttpError(400, 'The last message must be from the user');
+    const latest = turns[turns.length - 1];
+    if (latest.content.length > MAX_MESSAGE)
+      throw new HttpError(413, 'The message is over 12 million characters');
+    if (Math.max(script?.length ?? 0, partial?.length ?? 0) > DIRECT)
+      throw new HttpError(
+        413,
+        'This program is too large for the model to edit. Change it in the Program tab.',
+      );
     const docs = cleanDocuments(documents);
     if (this.perUser.blocked(userId) || this.overall.blocked('all'))
       throw new HttpError(429, 'Too many AI requests right now. Wait a minute and try again.');
@@ -214,7 +223,7 @@ export class Assistant {
     this.overall.hit('all');
 
     const parts = [];
-    if (script) parts.push(`Current program on screen:\n${clip(script, LIMITS.maxCodeChars)}`);
+    if (script) parts.push(`Current program on screen:\n${script}`);
     else parts.push('There is no current program yet.');
     if (error)
       parts.push(
@@ -226,9 +235,15 @@ export class Assistant {
       );
     if (partial)
       parts.push(
-        `You were interrupted while writing this program. Apply the user's correction and continue:\n${clip(partial, LIMITS.maxCodeChars)}`,
+        `You were interrupted while writing this program. Apply the user's correction and continue:\n${partial}`,
       );
     const context = parts.join('\n\n');
+    latest.content = await condense(latest.content, {
+      deepseek: this.deepseek,
+      fetcher: this.fetcher,
+      onDelta,
+      signal,
+    });
 
     let { reply, model } = await this.call(turns, context, { onDelta, signal });
     let parsed = extractJson(reply);
