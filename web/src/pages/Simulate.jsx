@@ -404,7 +404,7 @@ export default function Simulate() {
           <div className="eyebrow">Simulate</div>
           <h1>Check how it behaves</h1>
           <p>
-            Solvers run on your own device. Each one is verified against textbook theory in the
+            Each one is verified against textbook theory in the
             test suite.
           </p>
         </div>
@@ -420,7 +420,7 @@ export default function Simulate() {
       {tab === 'beam' ? <BeamLab /> : <Checks />}
       <div className="note" style={{ marginTop: 22 }}>
         <b>What is not here yet.</b> Fluid flow (CFD), combustion, heat transfer in 3D,
-        multi-body motion and 3D finite-element analysis of your AutoDraw solids are not built
+        multi-body motion and 3D finite-element analysis of your drawn solids are not built
         into CADbook yet, so a jet engine or any complex product can be drawn and checked part
         by part, but not simulated as a whole. Nothing on this screen is made up: if a solver is
         missing, it is not offered.

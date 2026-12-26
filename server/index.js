@@ -7,6 +7,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Auth, HttpError, Limiter } from './auth.js';
 import { Assistant, DEFAULT_MODELS } from './ai.js';
+import { runProgram } from './live.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MIME = {
@@ -87,6 +88,7 @@ export async function createApp(options = {}) {
   // AutoDraw assistant (Gemini). The key stays on the server; limits protect the free quota.
   const assistant = new Assistant({
     key: env.GEMINI_API_KEY,
+    deepseek: { key: env.DEEPSEEK_API_KEY, base: env.DEEPSEEK_BASE_URL, model: env.DEEPSEEK_MODEL },
     models: env.GEMINI_MODELS || env.GEMINI_MODEL || DEFAULT_MODELS,
     fetcher: options.aiFetcher ?? fetch,
     perUser: { max: Number(env.AI_USER_RPM) || 6, windowMs: 60_000 },
@@ -105,6 +107,8 @@ export async function createApp(options = {}) {
     ai: assistant.info(),
   });
 
+  const runs = new Limiter(10, 60000);
+
   async function api(req, res, url) {
     const route = `${req.method} ${url.pathname}`;
     if (route === 'GET /api/health') return sendJson(res, 200, { ok: true });
@@ -117,6 +121,26 @@ export async function createApp(options = {}) {
       const p = auth.authenticate(req);
       const body = await readJson(req, 200_000);
       return sendJson(res, 200, await assistant.autodraw({ userId: p.sub, messages: body.messages, script: body.script, error: body.error, documents: body.documents }));
+    }
+    if (route === 'POST /api/run') {
+      const p = auth.authenticate(req);
+      if (runs.blocked(p.sub)) throw new HttpError(429, 'Too many runs. Wait a minute.');
+      runs.hit(p.sub);
+      return sendJson(res, 200, await runProgram(await readJson(req, 200_000)));
+    }
+    if (route === 'POST /api/ai/autodraw/stream') {
+      const p = auth.authenticate(req);
+      const b = await readJson(req, 200_000);
+      const stop = new AbortController();
+      res.on('close', () => stop.abort());
+      res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
+      const emit = (type, data) => res.writableEnded || res.write(`${JSON.stringify({ type, data })}\n`);
+      try {
+        emit('done', await assistant.autodraw({ userId: p.sub, messages: b.messages, script: b.script, error: b.error, documents: b.documents, partial: b.partial, onDelta: emit, signal: stop.signal }));
+      } catch (error) {
+        emit('error', error.status ? error.message : 'The request failed');
+      }
+      return res.end();
     }
     const login = {
       'POST /api/auth/register': (body) => auth.register(body),

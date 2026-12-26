@@ -65,7 +65,7 @@ export default function App() {
 
   const match = /^#\/p\/([\w-]+)/.exec(hash);
   const route = match ? 'workspace' : (/^#\/(\w+)/.exec(hash)?.[1] ?? 'home');
-  const NAV = [['home', 'home', 'Home'], ['autodraw', 'sparkle', 'AutoDraw'], ['projects', 'folder', 'Projects'], ['simulate', 'chip', 'Simulate'], ['library', 'library', 'Library'], ['device', 'info', 'Settings']];
+  const NAV = [['home', 'home', 'Home'], ['autodraw', 'ruler', 'Draw'], ['projects', 'folder', 'Projects'], ['simulate', 'chip', 'Simulate'], ['library', 'library', 'Library'], ['device', 'info', 'Settings']];
   const openExample = (ex) => {
     setSeed(ex);
     go('#/autodraw');
@@ -86,7 +86,7 @@ export default function App() {
           <div className="logo brand" role="img" aria-label="CADbook" />
           <nav className="nav-list">
             {NAV.map(([id, icon, label]) => (
-              <a key={id} href={id === 'home' ? '#/' : `#/${id}`} className={`item ${route === id || (route === 'workspace' && id === 'projects') ? 'on' : ''}`}><Icon name={icon} />{label}{id === 'autodraw' && <span className="tag">AI</span>}</a>
+              <a key={id} href={id === 'home' ? '#/' : `#/${id}`} className={`item ${route === id || (route === 'workspace' && id === 'projects') ? 'on' : ''}`}><Icon name={icon} />{label}</a>
             ))}
           </nav>
           <div className="spacer" />
