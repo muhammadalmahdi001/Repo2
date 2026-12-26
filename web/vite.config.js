@@ -23,7 +23,7 @@ export default defineConfig({
   root: here('.'),
   plugins: [react(), logo()],
   // Solver modules from the original CADbook code are pure JavaScript and are reused in the browser.
-  resolve: { alias: { '@solvers/drawing.js': here('../src/swsheet.js'), '@solvers': here('../src') } },
+  resolve: { alias: { '@solvers/drawing.js': here('../src/isoview.js'), '@solvers': here('../src') } },
   build: { outDir: 'dist', emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 6000, assetsInlineLimit: 0 },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['replicad-opencascadejs'] },

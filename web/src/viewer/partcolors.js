@@ -10,6 +10,14 @@ export class PartColorScene extends CadScene {
     this.partColors ??= new Map();
     if (!this.partColors.has(display.id)) this.partColors.set(display.id, PALETTE[this.partColors.size % PALETTE.length]);
     this.bodies.get(display.id).mesh.material.color.setHex(this.partColors.get(display.id));
+    this.publishBodies();
     this.invalidate();
   }
 }
+
+// Lets the drawing sheet shade the parts that are on screen in the colours shown here.
+PartColorScene.prototype.publishBodies = function () {
+  globalThis.cadbookBodies = () => [...this.bodies.values()]
+    .filter((b) => b.group.visible && b.display.kind !== 'mesh')
+    .map((b) => ({ positions: b.display.positions, indices: b.display.indices, color: b.mesh.material.color.getHex() }));
+};
