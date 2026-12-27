@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Viewer from '../viewer/Viewer.jsx';
+import ModelPanel from './ModelPanel.jsx';
+import { emptyModel, History, updateFeature } from '../model/tree.js';
 import { useApp } from '../ui/app.jsx';
 import { fmt, massGrams, pointDistance, sectionPlane } from '../viewer/pick.js';
 import { humanSize, readFile, safeName, saveBytes } from '../lib/download.js';
@@ -9,7 +11,7 @@ import { packProject } from '../lib/projectfile.js';
 const MATERIALS = [['Steel (nominal)', 7.85], ['Stainless steel (nominal)', 8.0], ['Aluminium (nominal)', 2.7], ['Titanium (nominal)', 4.51], ['ABS plastic (nominal)', 1.05], ['PLA plastic (nominal)', 1.24]];
 const QUALITY = { coarse: { tolerance: 0.2, angularTolerance: 0.3 }, normal: { tolerance: 0.05, angularTolerance: 0.1 }, fine: { tolerance: 0.01, angularTolerance: 0.05 } };
 
-const serialise = (bodies) => ({ bodies: bodies.map(({ uid, name, source, visible }) => ({ id: uid, name, source, visible })) });
+const serialise = (bodies, model) => ({ bodies: bodies.map(({ uid, name, source, visible }) => ({ id: uid, name, source, visible })), model });
 const fromState = (state) => (state?.bodies ?? []).map((b) => ({ uid: b.id, name: b.name, source: b.source, visible: b.visible !== false }));
 
 export default function Workspace({ projectId }) {
@@ -21,7 +23,22 @@ export default function Workspace({ projectId }) {
   const bodiesRef = useRef([]);
   bodiesRef.current = bodies;
   const [activeUid, setActive] = useState(null);
-  const [panel, setPanel] = useState('bodies');
+  const activeUidRef = useRef(null);
+  activeUidRef.current = activeUid;
+  const [panel, setPanel] = useState('model');
+  const [model, setModel] = useState(emptyModel());
+  const modelRef = useRef(model);
+  modelRef.current = model;
+  const histRef = useRef(new History(emptyModel()));
+  const [buildStatus, setBuildStatus] = useState([]);
+  const [building, setBuilding] = useState(false);
+  const [modelBodies, setModelBodies] = useState([]); // [{ uid, name, kernelId }]
+  const [pickTarget, setPickTarget] = useState(null);
+  const [rollback, setRollback] = useState(null);
+  const [selectedFeature, setSelectedFeature] = useState(null);
+  const [buildNonce, setBuildNonce] = useState(0);
+  const buildSeq = useRef(0);
+  const prevModelIds = useRef([]);
   const [status, setStatus] = useState({ loading: true, error: '', notice: '' });
   const [dirty, setDirty] = useState(false);
   const [mode, setMode] = useState('none');
@@ -105,11 +122,18 @@ export default function Workspace({ projectId }) {
       const specs = fromState(rev?.state);
       setBodies(specs);
       setActive(specs[0]?.uid ?? null);
-      if (specs.length && !(await ensureConsent())) {
+      const savedModel = rev?.state?.model ?? emptyModel();
+      setModel(savedModel);
+      histRef.current.reset(savedModel);
+      setSelectedFeature(null);
+      setRollback(null);
+      setPickTarget(null);
+      if ((specs.length || savedModel.features.length) && !(await ensureConsent())) {
         setStatus({ loading: false, error: '', notice: 'Permission to run on this device is needed to open the models.' });
         return;
       }
       await rebuild(specs);
+      setBuildNonce((n) => n + 1);
       setLog(await store.log(project.id));
       setDirty(false);
       setStatus((s) => ({ ...s, loading: false }));
@@ -140,10 +164,74 @@ export default function Workspace({ projectId }) {
         setMeasured(null);
         setRelation(null);
         setStatus((s) => ({ ...s, notice: err.code === 'reset' ? '' : `${err.message}. The CAD kernel was restarted and your bodies are being reloaded.` }));
-        if (err.code !== 'reset') setTimeout(() => rebuild(bodiesRef.current).catch(fail), 0);
+        if (err.code !== 'reset') setTimeout(() => rebuild(bodiesRef.current).then(() => setBuildNonce((n) => n + 1)).catch(fail), 0);
       }),
     [kernel, rebuild]
   );
+
+  // Leaving the workspace frees everything this project put in the kernel.
+  useEffect(() => () => kernel.kill(null), [kernel]);
+
+  const changeModel = (next, label, mergeKey = null) => {
+    if (histRef.current.commit(next, label, mergeKey)) {
+      setModel(histRef.current.present);
+      setDirty(true);
+    }
+  };
+  const historyApi = {
+    undo: () => {
+      const m = histRef.current.undo();
+      if (m) (setModel(m), setDirty(true));
+    },
+    redo: () => {
+      const m = histRef.current.redo();
+      if (m) (setModel(m), setDirty(true));
+    },
+    canUndo: histRef.current.canUndo,
+    canRedo: histRef.current.canRedo,
+  };
+
+  // Rebuild the parametric model in the kernel whenever it changes (debounced; stale results are dropped).
+  useEffect(() => {
+    if (!store || status.loading) return undefined;
+    const seq = ++buildSeq.current;
+    const timer = setTimeout(async () => {
+      const stale = () => seq !== buildSeq.current;
+      try {
+        const current = modelRef.current;
+        if (!current.features.length && !prevModelIds.current.length) return setBuildStatus([]);
+        if (current.features.length && !(await ensureConsent())) return;
+        setBuilding(true);
+        const out = await kernel.call('buildModel', [current, { upTo: rollback ?? undefined }], { label: 'Rebuilding model' });
+        if (stale()) return;
+        const loaded = [];
+        for (const b of out.bodies) {
+          const display = await kernel.call('display', [b.id], { label: 'Preparing view' });
+          if (stale()) return;
+          if (display.indices.length / 3 > limits.maxViewerTriangles) throw new Error(`${b.name} has too many triangles for this device`);
+          loaded.push({ uid: `model:${b.key}`, name: b.name, kernelId: b.id, display, summary: b });
+        }
+        for (const id of prevModelIds.current) scene()?.removeBody(id);
+        for (const key of [...kmap.current.keys()]) if (key.startsWith('model:')) kmap.current.delete(key);
+        const hadBodies = kmap.current.size > 0 || prevModelIds.current.length > 0;
+        for (const b of loaded) {
+          kmap.current.set(b.uid, { kernelId: b.kernelId, display: b.display, summary: b.summary });
+          scene()?.addBody(b.display, { visible: true });
+        }
+        prevModelIds.current = loaded.map((b) => b.kernelId);
+        setModelBodies(loaded.map(({ uid, name, kernelId }) => ({ uid, name, kernelId })));
+        setBuildStatus(out.status);
+        if (!hadBodies && loaded.length) scene()?.setView('iso');
+        if (activeUidRef.current?.startsWith('model:') && !loaded.some((b) => b.uid === activeUidRef.current)) setActive(null);
+      } catch (e) {
+        if (!stale() && e.code !== 'cancelled' && e.code !== 'reset') fail(e);
+      } finally {
+        if (!stale()) setBuilding(false);
+      }
+    }, 220);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, rollback, buildNonce, store, status.loading]);
 
   useEffect(() => {
     const warn = (e) => {
@@ -224,7 +312,41 @@ export default function Workspace({ projectId }) {
   };
   useEffect(resetMeasure, [mode]);
 
+  const builtOf = (kernelId) => [...kmap.current.values()].find((v) => v.kernelId === kernelId);
+  const applyPick = (hit) => {
+    const f = modelRef.current.features.find((x) => x.id === pickTarget.featureId);
+    if (!f) return setPickTarget(null);
+    const { key, type } = pickTarget;
+    let ref;
+    if (type === 'edges') {
+      const t = hit.edge;
+      const e = t && builtOf(t.body)?.display.edges?.[t.index];
+      if (!e?.mid) return;
+      ref = { point: e.mid, type: e.type };
+    } else {
+      const t = hit.face;
+      if (!t || t.kind !== 'brep' || t.index < 0) return;
+      const fc = builtOf(t.body)?.display.faces?.[t.index];
+      if (!fc || fc.type !== 'PLANE' || !fc.normal) throw new Error('Pick a flat face');
+      ref = { point: fc.center, normal: fc.normal };
+    }
+    let value;
+    if (type === 'face') value = ref;
+    else if (type === 'planeFace') value = { face: ref };
+    else {
+      const list = f.params[key] ?? [];
+      const same = (a, b) => Math.hypot(...a.point.map((v, i) => v - b.point[i])) < 1e-6;
+      value = list.some((x) => same(x, ref)) ? list.filter((x) => !same(x, ref)) : [...list, ref];
+    }
+    changeModel(updateFeature(modelRef.current, f.id, { params: { [key]: value } }), 'Pick reference');
+    if (type === 'face' || type === 'planeFace') {
+      setPickTarget(null);
+      setRollback(null);
+    }
+  };
+
   const onPick = guard(async (hit) => {
+    if (pickTarget) return applyPick(hit);
     if (mode === 'point') {
       if (!hit.point) return;
       setPoints((p) => (p.length >= 2 ? [hit.point] : [...p, hit.point]));
@@ -241,16 +363,41 @@ export default function Workspace({ projectId }) {
   });
 
   const onHover = (hit) => {
-    if (!hit || (mode !== 'face' && mode !== 'edge')) return setHover(null);
-    const t = mode === 'face' ? hit.face : hit.edge;
-    setHover(t && t.index >= 0 && (mode === 'edge' || t.kind === 'brep') ? { body: t.body, type: mode, index: t.index, slot: 'hover' } : null);
+    const m = pickTarget ? (pickTarget.type === 'edges' ? 'edge' : 'face') : mode;
+    if (!hit || (m !== 'face' && m !== 'edge')) return setHover(null);
+    const t = m === 'face' ? hit.face : hit.edge;
+    setHover(t && t.index >= 0 && (m === 'edge' || t.kind === 'brep') ? { body: t.body, type: m, index: t.index, slot: 'hover' } : null);
   };
 
   useEffect(() => {
     const items = [...picks.map((p, i) => ({ ...p, slot: i === 0 ? 'a' : 'b' }))];
     if (hover && !picks.some((p) => p.body === hover.body && p.index === hover.index && p.type === hover.type)) items.push(hover);
+    // References stored in the selected feature (faces and edges it was told to use).
+    const f = panel === 'model' ? model.features.find((x) => x.id === selectedFeature) : null;
+    if (f) {
+      const nearest = (type, point) => {
+        let best = null;
+        for (const v of kmap.current.values()) {
+          (type === 'face' ? v.display.faces : v.display.edges)?.forEach((x, i) => {
+            const at = type === 'face' ? x.center : x.mid;
+            if (!at) return;
+            const d = Math.hypot(at[0] - point[0], at[1] - point[1], at[2] - point[2]);
+            if (!best || d < best.d) best = { d, body: v.kernelId, type, index: i, slot: 'a' };
+          });
+        }
+        return best && best.d < 1e-3 ? best : null;
+      };
+      for (const [key, v] of Object.entries(f.params)) {
+        const list = Array.isArray(v) ? v : v && typeof v === 'object' && v.face ? [v.face] : v && v.point ? [v] : [];
+        for (const r of list) {
+          if (!r?.point) continue;
+          const hit = nearest(r.normal || (r.type === undefined && key !== 'edges') ? 'face' : 'edge', r.point);
+          if (hit) items.push(hit);
+        }
+      }
+    }
     scene()?.setHighlights(items);
-  }, [picks, hover, section]);
+  }, [picks, hover, section, model, selectedFeature, panel, modelBodies]);
 
   useEffect(() => {
     if (picks.length !== 2) return undefined;
@@ -302,6 +449,7 @@ export default function Workspace({ projectId }) {
   };
   const keepCut = guard(async () => {
     const uid = activeUid;
+    if (uid?.startsWith('model:')) throw new Error('Model bodies are cut by adding a Sketch and an Extrude (cut) feature in the Model tab');
     const parent = kmap.current.get(uid);
     const body = bodies.find((b) => b.uid === uid);
     if (!parent || parent.display.kind !== 'brep') throw new Error('Select a solid (STEP or modelled) body first; STL meshes cannot be cut into new solids');
@@ -316,13 +464,13 @@ export default function Workspace({ projectId }) {
     if (!built) throw new Error('Select a body first');
     setMeasured({ uid: activeUid, ...(await kernel.call('measure', [built.kernelId], { label: 'Measuring' })) });
   });
-  const activeBuilt = kmap.current.get(activeUid);
   const faceInfo = mode === 'face' ? picks.map((p) => [...kmap.current.values()].find((v) => v.kernelId === p.body)?.display.faces?.[p.index]) : [];
   const edgeInfo = mode === 'edge' ? picks.map((p) => [...kmap.current.values()].find((v) => v.kernelId === p.body)?.display.edges?.[p.index]) : [];
 
   // ---- export ----
   const doExport = guard(async () => {
-    const pool = exportOpts.scope === 'active' ? bodies.filter((b) => b.uid === activeUid) : bodies.filter((b) => b.visible);
+    const everything = [...bodies, ...modelBodies.map((b) => ({ uid: b.uid, name: b.name, visible: true }))];
+    const pool = exportOpts.scope === 'active' ? everything.filter((b) => b.uid === activeUid) : everything.filter((b) => b.visible);
     const ids = pool.map((b) => kmap.current.get(b.uid)?.kernelId).filter(Boolean);
     if (!ids.length) throw new Error('Nothing to export: show or select a body');
     const f = exportOpts.format;
@@ -343,7 +491,7 @@ export default function Workspace({ projectId }) {
 
   // ---- revisions ----
   const save = guard(async () => {
-    const { project: p } = await store.saveRevision(projectId, serialise(bodies), message || 'Saved');
+    const { project: p } = await store.saveRevision(projectId, serialise(bodies, model), message || 'Saved');
     setProject(p);
     setLog(await store.log(projectId));
     setMessage('');
@@ -361,8 +509,9 @@ export default function Workspace({ projectId }) {
     saveBytes(bytes, `${safeName(project.name)}.cadbook`);
   });
 
-  const tabs = [['bodies', 'Bodies'], ['measure', 'Measure'], ['section', 'Section'], ['export', 'Export'], ['history', 'History']];
-  const active = bodies.find((b) => b.uid === activeUid);
+  const tabs = [['model', 'Model'], ['bodies', 'Bodies'], ['measure', 'Measure'], ['section', 'Section'], ['export', 'Export'], ['history', 'History']];
+  const activeModel = modelBodies.find((b) => b.uid === activeUid);
+  const active = bodies.find((b) => b.uid === activeUid) ?? (activeModel ? { uid: activeModel.uid, name: activeModel.name } : undefined);
   const num = (key) => (e) => setShape({ ...shape, [key]: Number(e.target.value) });
 
   return (
@@ -375,6 +524,10 @@ export default function Workspace({ projectId }) {
         {status.error && <div className="err">{status.error}</div>}
         {status.notice && <div className="note">{status.notice}</div>}
         <div className="tabs">{tabs.map(([id, t]) => <button key={id} className={`small ${panel === id ? 'on' : ''}`} onClick={() => setPanel(id)}>{t}</button>)}</div>
+
+        {panel === 'model' && (
+          <ModelPanel model={model} onChange={changeModel} status={buildStatus} building={building} history={historyApi} pickTarget={pickTarget} setPickTarget={setPickTarget} rollback={rollback} setRollback={setRollback} selectedId={selectedFeature} setSelectedId={setSelectedFeature} />
+        )}
 
         {panel === 'bodies' && (
           <>
@@ -406,6 +559,12 @@ export default function Workspace({ projectId }) {
                 </div>
               );
             })}
+            {modelBodies.length > 0 && <h3 style={{ marginTop: 14 }}>From the model ({modelBodies.length})</h3>}
+            {modelBodies.map((b) => (
+              <div key={b.uid} className={`item ${b.uid === activeUid ? 'active' : ''}`}>
+                <span className="name" onClick={() => setActive(b.uid)} title={b.name}>{b.name}<span className="muted"> parametric</span></span>
+              </div>
+            ))}
             {active && (
               <>
                 <h3 style={{ marginTop: 14 }}>Properties: {active.name}</h3>
@@ -467,7 +626,7 @@ export default function Workspace({ projectId }) {
         {panel === 'section' && (
           <>
             <p className="muted">Cuts the view with a plane so you can see inside. The part on the arrow side is hidden.</p>
-            <div className="row"><button className={section.on ? 'on' : ''} onClick={toggleSection} disabled={!bodies.length}>{section.on ? 'Section on' : 'Section off'}</button></div>
+            <div className="row"><button className={section.on ? 'on' : ''} onClick={toggleSection} disabled={!bodies.length && !modelBodies.length}>{section.on ? 'Section on' : 'Section off'}</button></div>
             {section.on && (
               <>
                 <div className="row tight">{['x', 'y', 'z'].map((a) => <button key={a} className={`small ${section.axis === a ? 'on' : ''}`} onClick={() => changeAxis(a)}>{a.toUpperCase()} plane</button>)}<button className={`small ${section.flip ? 'on' : ''}`} onClick={() => setSection({ ...section, flip: !section.flip })}>Flip side</button></div>
@@ -485,7 +644,7 @@ export default function Workspace({ projectId }) {
             <label>Format<select value={exportOpts.format} onChange={(e) => setExportOpts({ ...exportOpts, format: e.target.value })}><option value="step">STEP (exact solids)</option><option value="stl">STL binary (mesh)</option><option value="stlascii">STL text (mesh)</option></select></label>
             <label>What<select value={exportOpts.scope} onChange={(e) => setExportOpts({ ...exportOpts, scope: e.target.value })}><option value="all">All visible bodies</option><option value="active">Selected body only</option></select></label>
             {exportOpts.format !== 'step' && <label>Mesh quality<select value={exportOpts.quality} onChange={(e) => setExportOpts({ ...exportOpts, quality: e.target.value })}><option value="coarse">Coarse (small file)</option><option value="normal">Normal</option><option value="fine">Fine (large file)</option></select></label>}
-            <div className="row"><button className="on" onClick={doExport} disabled={!bodies.length}>Export</button><button onClick={png} disabled={!bodies.length}>Picture (PNG)</button></div>
+            <div className="row"><button className="on" onClick={doExport} disabled={!bodies.length && !modelBodies.length}>Export</button><button onClick={png} disabled={!bodies.length && !modelBodies.length}>Picture (PNG)</button></div>
             <p className="muted">STL meshes cannot be written as STEP. Exports are saved to your device and listed under Downloads on the Projects page.</p>
           </>
         )}

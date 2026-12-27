@@ -9,6 +9,7 @@ Solvers cannot run on a Render free instance (512 MB) and Python solvers (CadQue
 | Piece | Runs in the browser as | Replaces |
 | --- | --- | --- |
 | CAD kernel | OpenCASCADE compiled to WebAssembly (replicad) | CadQuery (same kernel) |
+| Sketch constraints | JavaScript solver, `web/src/model/solver2d.js` | CadQuery has none |
 | Meshing | JavaScript (reused `src/meshtools.js`); Gmsh is not available in the browser | Gmsh |
 | FEA | JavaScript solvers (reused `src/engine.js`, `quadratic.js`, `modal.js`, `thermal.js`) | CalculiX |
 | Storage | IndexedDB + `.cadbook` files | server disk |
@@ -22,44 +23,71 @@ The old server-side code (`gmsh.js`, `calculix.js`, `parts.js`, `faces.js`, `app
 | Light server: static files, Brotli, security headers, login, access code, rate limit | `test/server.test.js`, `test/csp.test.js` | pass |
 | Passwords hashed (scrypt), signed expiring sessions | `server.test.js` | pass |
 | Device probe and limits by memory/phone | `test/device.test.js` | pass |
-| Run-on-this-device consent (stored, versioned, revocable) | `device.test.js`; shown in browser run | pass |
+| Run-on-this-device consent (stored, versioned, revocable) | `device.test.js`; shown in browser runs | pass |
 | One job at a time, time limit, memory limit, cancel, consent required | `test/compute.test.js` (fake worker) | pass |
 | Projects, revisions, restore, blob dedupe, garbage collection, outputs | `test/storage.test.js` (fake IndexedDB) | pass |
 | `.cadbook` project file pack/unpack, corruption detection | `storage.test.js` | pass |
 
 Known limit: the kernel client enforces the memory limit from the WebAssembly heap size reported after each call. A single call that allocates past the limit in one step can still exhaust memory before it is reported; the browser then ends the worker and the workspace reloads the bodies.
 
-## Phase 1: import/export, viewer, measure, section  - DONE (see caveats)
+## Phase 1: import/export, viewer, measure, section  - DONE and verified in a browser
 
 | Feature | Test | Result |
 | --- | --- | --- |
 | STEP import/export, exact round trip | `test/kernel.test.js` | pass |
 | STL import (binary + ASCII, welding), export, closed/outward checks | `kernel.test.js`, `meshio.test.js` | pass |
 | Volume, area, centre of mass vs closed-form (box, cylinder, sphere) | `kernel.test.js` | pass to 1e-9 |
-| Face/edge info, cylinder and circle radius | `kernel.test.js` | pass |
-| Distance and angle between faces/edges (OCCT) | `kernel.test.js` | pass |
-| Section cut as a real solid (half volume exact) | `kernel.test.js` | pass |
-| Section plane conventions (kernel vs three.js) | `test/pick.test.js` | pass |
-| 3D viewer, picking, highlights, two-point measure, section view with cap, export, revisions, reload | headless Chromium run (see below) | pass except where noted |
+| Face/edge info, cylinder and circle radius; distance and angle between faces/edges | `kernel.test.js` | pass |
+| Section cut as a real solid (half volume exact) | `kernel.test.js`, browser run (50,000 mm3 / 9,000 mm2) | pass |
+| 3D viewer, picking, highlights, two-point measure, stencil-capped section view, export, revisions, reload | headless Chromium run | pass |
 
-Browser run, headless Chromium with software WebGL, against the real server and the built app: register, create project, consent dialog, build a box in the wasm kernel, canvas painted, volume 100,000 mm3 shown, import a STEP and an STL, face/edge/point measure modes, section toggle, STEP download (valid `ISO-10303-21`), save revision, reload and restore from IndexedDB, downloads listed on the dashboard. No console errors.
+Bugs the browser run found and fixed: OpenCASCADE needs `unsafe-eval` (now allowed for worker scripts only); the section cap was culled when seen from the cut side.
 
-Bugs this run found and fixed: OpenCASCADE needs `unsafe-eval`, which is now allowed for worker scripts only; section cap was culled from the cut side.
+## Phase 2: modelling  - DONE and verified in a browser
 
-Caveats, stated plainly:
-- After the final section-cap and number-format fixes the browser run could not be repeated (the test sandbox became unavailable). The cap fix (one line: double-sided cap) and formatting fix are covered by unit tests only. Check the section view once after deploying.
-- Not tested on a real Android phone. Layout is responsive and touch uses the OrbitControls gestures, but it has only been exercised in a desktop browser.
-- STL files are mesh bodies: view, measure, section view, export. They cannot be edited as solids (`stlToSolid` exists in the kernel but is not exposed in the UI yet).
+| Feature | How it is tested | Result |
+| --- | --- | --- |
+| 2D constraint solver: coincident, horizontal, vertical, parallel, perpendicular, equal, fixed, point-on-line/circle, midpoint, symmetric, tangent (line/circle and circle/circle), distance, horizontal/vertical distance, length, radius, diameter, angle | `test/solver2d.test.js`: rectangle, 3-4-5 triangle, circle tangent to both axes lands at (5,5), tangent circles, 30 degree angle, symmetry, arcs | pass to 1e-6 |
+| Degrees of freedom, conflict and redundancy detection, drag solving | `solver2d.test.js` | pass |
+| Solver robustness: continuation fallback for sketches far from their dimensions | 60-point chain near target, 30-point chain at twice target | pass |
+| Sketch geometry: loops, nested holes/islands, open-profile errors with location, branch errors, construction geometry, plane frames | `test/sketch.test.js` | pass |
+| Extrude (blind, both sides, reverse, through all; add, cut, new, intersect) | `test/model.test.js` vs exact volumes | pass |
+| Revolve (full, partial, about a sketch line) | Pappus' theorem | pass to 1e-9 |
+| Sweep (straight, arc, polyline path) | closed-form pipe volumes | pass |
+| Loft (ruled and smooth, 2 and 3 profiles) | frustum volume | pass |
+| Hole (simple, blind, counterbore, countersink, off-centre) | analytic volumes | pass |
+| Fillet, chamfer, shell | exact removed volumes | pass |
+| Linear and circular pattern, mirror (feature and whole body), booleans | analytic volumes | pass |
+| Parametric rebuild: changing a box size moves the hole's face and fillet edges and they follow | `model.test.js` | pass |
+| Clear errors, stop at first failure, skipped features, warnings for no-op cuts, suppress, rollback | `model.test.js` | pass |
+| Feature tree: add, edit, delete with dependency check, reorder, validation | `test/tree.test.js` | pass |
+| Undo/redo with merged typing edits and bounded history | `tree.test.js` | pass |
+| Sketch editor logic: which constraints/dimensions apply, hit testing, grid, zoom, fit | `test/sketcher.test.js` | pass |
+| Kernel `buildModel`, edge midpoints | `test/kernel-model.test.js` | pass |
+| Whole flow in a real browser: draw rectangle, fix and dimension it ("Fully constrained"), extrude to 10,000 mm3, pick a face in 3D for a hole (exactly pi*r^2*h removed), undo, redo, edit the extrude distance so the face moves and the hole follows (19,434.5 mm3), save, reload | `e2e/phase2.mjs` (headless Chromium) | pass, no console errors |
+
+How references work, and their limit: faces and edges are stored as a position (and normal) and re-found by nearest match when the model rebuilds. That survives normal parameter edits (tested above). It is not true topological naming: if an edit moves a face or edge further than a third of the model size, or two picks collapse onto one edge, the feature reports that its reference was lost rather than guessing.
+
+Not in this phase: dragging features in the 3D view, draft angles, variable-radius fillets, helical sweeps, equation-driven dimensions, a sketch-on-sketch projection tool. Sketches on a face are limited to flat faces. The sketch editor and feature forms were exercised in a desktop browser only, not on a phone.
+
+Bugs the browser run found and fixed: the first "fit" used a placeholder size so the origin was off-centre; the solver's damping amplified numerical noise and made long chains crawl (replaced with Levenberg damping plus continuation); face/edge reference tolerances were too tight for the common edit of making a part taller; moving a feature ahead of its dependency was not blocked.
 
 ## Reused existing code (tests still pass)
 
-`src/engine.js`, `quadratic.js`, `modal.js`, `thermal.js`, `beam.js`, `sections.js`, `calculators.js`, `machine.js`, `meshtools.js`, `orient.js`, `ai.js` and their tests. They are pure JavaScript and will run in browser workers for Phase 5.
+`src/engine.js`, `quadratic.js`, `modal.js`, `thermal.js`, `beam.js`, `sections.js`, `calculators.js`, `machine.js`, `meshtools.js`, `orient.js`, `ai.js` and their tests (the cantilever test checks the quadratic tetrahedron solver against Timoshenko beam theory). They are pure JavaScript and will run in browser workers for Phase 5.
+
+## Running the browser tests
+
+```bash
+npm install --no-save puppeteer-core @sparticuz/chromium   # not in package.json: keeps Render builds small
+npm run build && AUTH_SECRET=x PORT=3111 node server/index.js &
+node e2e/phase2.mjs
+```
 
 ## Not started
 
 | Phase | Scope |
 | --- | --- |
-| 2 | Sketches with constraints, extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, pattern, mirror, booleans, feature tree with undo/redo |
 | 3 | Assemblies, mates, bill of materials |
 | 4 | 2D/3D drawings, views, dimensions, tolerances, title block, PDF and DXF export |
 | 5 | Simulation: loads and supports on faces, cited material library, static/modal/buckling/thermal, mesh refinement check, contours, PDF report. Needs a tetrahedral mesher that works in the browser and verification against textbook cases |
