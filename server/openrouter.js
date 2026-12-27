@@ -67,3 +67,18 @@ export async function checkKey(fetcher = fetch, log = console.log) {
 }
 
 if (process.env.OPENROUTER_API_KEY) checkKey();
+
+// Set OPENROUTER_SELFTEST=1 to draw one simple plate at startup and log the result.
+export async function selfTest(assistant = new Assistant(), log = console.log) {
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 1000);
+  try {
+    const messages = [{ role: 'user', content: 'A flat plate 100 x 60 x 10 mm with four 8 mm holes' }];
+    const result = await assistant.autodraw({ userId: 'selftest', messages });
+    log(`OpenRouter self-test: ${result.script ? 'valid drawing program' : 'NO drawing program'} from ${result.model} in ${seconds()} s`);
+  } catch (error) {
+    log(`OpenRouter self-test: failed after ${seconds()} s (${error.status ?? error.name}): ${error.message}`);
+  }
+}
+
+if (process.env.OPENROUTER_SELFTEST === '1') selfTest();
