@@ -1,6 +1,7 @@
-"""Face preview, static and natural-frequency analysis."""
+"""Face preview, static, mesh check and natural-frequency analysis."""
 import math, os, shutil, subprocess, tempfile
 import geometry
+import loads
 from materials import MATERIALS
 from solve import deck
 
@@ -82,7 +83,17 @@ def surface(nodes, tets, disp, stress):
     return out
 
 
+def mesh_check(req):
+    """Solve again with a finer mesh and report how far the answers move."""
+    coarse = analyze({**req, "type": "static"})
+    fine = analyze({**req, "type": "static", "size": float(req["size"]) * 0.7})
+    change = {k: 100 * (fine[k] - coarse[k]) / fine[k] for k in ("maxDisplacement", "maxVonMises") if fine[k]}
+    return {**fine, "check": {"coarseElements": coarse["elements"], "change": change}}
+
+
 def analyze(req):
+    if req.get("type") == "check":
+        return mesh_check(req)
     with tempfile.TemporaryDirectory() as folder:
         step = os.path.join(folder, "part.step")
         with open(step, "w") as f:
@@ -93,19 +104,29 @@ def analyze(req):
         size = float(req["size"])
         if size <= 0:
             raise ValueError("Mesh size must be above zero")
-        force = [float(v) for v in req["force"]]
         modal = req.get("type") == "modal"
-        if not modal and not any(force):
-            raise ValueError("Enter a force")
-        fix, load = req["fix"], req["load"]
+        force = [0.0, 0.0, 0.0] if modal else [float(v) for v in req["force"]]
+        pressure = 0.0 if modal else float(req.get("pressure") or 0)
+        gravity = not modal and bool(req.get("gravity"))
+        fix, load = req["fix"], req.get("load") or []
+        if not modal:
+            if not (any(force) or pressure or gravity):
+                raise ValueError("Enter a force or a pressure, or turn on self-weight")
+            if (any(force) or pressure) and not load:
+                raise ValueError("Click at least one face to load")
+        if modal or not (any(force) or pressure):
+            load = []
         if set(fix) & set(load):
             raise ValueError("A face cannot be both fixed and loaded")
-        # A frequency run has no load, so the fixed faces stand in for the unused load list.
-        nodes, tets, fixed, loaded = geometry.mesh(step, size, fix, fix if modal else load)
+        nodes, tets, fixed, loaded = geometry.mesh(step, size, fix, load or fix)
         text = deck(nodes, tets, fixed, loaded, force, material["e"], material["nu"])
         text = text.replace("*SOLID SECTION", f"*DENSITY\n{material['rho']}\n*SOLID SECTION")
+        if not any(force):
+            text = text.replace("*CLOAD\n", "")
         if modal:
             text = text.split("*STEP")[0] + "*STEP\n*FREQUENCY\n6\n*END STEP\n"
+        else:
+            text = loads.apply(text, tets, loaded, pressure, gravity)
         dat = run_ccx(text, folder)
     mass = sum(tet_volume(nodes, t) for t in tets) * material["rho"] * 1000
     out = {"nodes": len(nodes), "elements": len(tets), "massKg": mass, "material": material["name"]}
