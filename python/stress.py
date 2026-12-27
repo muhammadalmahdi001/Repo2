@@ -34,3 +34,27 @@ def tresca(t):
 def signed_von_mises(t):
     """Von Mises carrying the sign of the mean stress, so compression is told from tension."""
     return math.copysign(von_mises(t), t[0] + t[1] + t[2])
+
+
+# Natural coordinates of the 4 integration points of a C3D10: point i lies nearest corner i.
+NEAR, FAR = (5 + 3 * math.sqrt(5)) / 20, (5 - math.sqrt(5)) / 20
+
+
+def at_corners(samples):
+    """Extrapolate the 4 integration point tensors of a C3D10 linearly to its 4 corners."""
+    if len(samples) != 4:
+        raise ValueError("Expected 4 integration points per element")
+    total = [sum(t[i] for t in samples) for i in range(6)]
+    return [[(sample[i] - FAR * total[i]) / (NEAR - FAR) for i in range(6)] for sample in samples]
+
+
+def nodal(tets, tensors):
+    """Node number -> tensor, averaged over the elements meeting at each corner node."""
+    found, count = {}, {}
+    for number, tet in enumerate(tets, 1):
+        for node, tensor in zip(tet[:4], at_corners(tensors[number])):
+            old = found.setdefault(node, [0.0] * 6)
+            for i in range(6):
+                old[i] += tensor[i]
+            count[node] = count.get(node, 0) + 1
+    return {node: [v / count[node] for v in t] for node, t in found.items()}

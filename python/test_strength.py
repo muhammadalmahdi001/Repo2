@@ -20,6 +20,15 @@ class Stress(unittest.TestCase):
         self.assertEqual(stress.principal((7, 7, 7, 0, 0, 0)), (7, 7, 7))
 
 
+class Extrapolation(unittest.TestCase):
+    def test_linear_field_is_recovered_at_the_corners(self):
+        corners = [10.0, 40.0, -20.0, 5.0]
+        total = sum(corners)
+        samples = [[stress.FAR * total + (stress.NEAR - stress.FAR) * v] * 6 for v in corners]
+        for got, want in zip(stress.at_corners(samples), corners):
+            self.assertAlmostEqual(got[0], want)
+
+
 class Fatigue(unittest.TestCase):
     def test_goodman_hand_calculation(self):
         factors = fatigue.safety(50, 100, 200, 400, 300)

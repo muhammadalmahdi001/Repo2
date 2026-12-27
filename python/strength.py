@@ -8,6 +8,8 @@ job.json:
                   {"faces": ["y-min"], "directions": "y"},
                   {"faces": ["z-min"], "directions": "z"}],
      "load": ["x-max"], "force": [1000, 0, 0],
+     "torque": {"faces": ["x-max"], "axis": "x", "value": 5000},
+     "probes": [[50, 5, 10]],
      "fatigue": {"ratio": -1, "surface": "machined"}}
 
 A support holds only the directions listed, so "x" on a face is a roller or symmetry plane.
@@ -18,6 +20,7 @@ import fatigue
 import geometry
 import loads
 import stress
+import traction
 from analysis import analyze, run_ccx, surface, tet_volume
 from cli import select
 from export import write_vtk
@@ -65,15 +68,17 @@ def check_supports(supports):
         raise ValueError(f"Nothing holds the part along {free}")
 
 
-def build(nodes, tets, supports, support_tris, loaded, force, pressure, gravity, material):
+def build(nodes, tets, supports, support_tris, loaded, pressure, gravity, material, point_loads):
     fixed = [t for tris in support_tris for t in tris]
-    text = deck(nodes, tets, fixed, loaded or fixed, force, material["e"], material["nu"])
+    text = deck(nodes, tets, fixed, loaded or fixed, [0, 0, 0], material["e"], material["nu"])
     restraints = held(supports, support_tris)
     lines = [f"{n}, {d}, {d}" for n in sorted(restraints) for d in sorted(restraints[n])]
     text = text.replace("*BOUNDARY\nFIX, 1, 3", "\n".join(["*BOUNDARY", *lines]))
     text = text.replace("*SOLID SECTION", f"*DENSITY\n{material['rho']}\n*SOLID SECTION")
-    if not any(force):
-        text = text.replace("*CLOAD\n", "")
+    cards = [
+        f"{n}, {d + 1}, {f[d]:.9g}" for n, f in sorted(point_loads.items()) for d in range(3) if f[d]
+    ]
+    text = text.replace("*CLOAD\n", "".join(f"{line}\n" for line in (["*CLOAD", *cards] if cards else [])))
     text = loads.apply(text, tets, loaded, pressure, gravity)
     # Reactions are printed first so that the displacement and stress blocks stay last.
     return text.replace("*NODE PRINT, NSET=ALL", "*NODE PRINT, NSET=FIX\nRF\n*NODE PRINT, NSET=ALL"), restraints
@@ -165,6 +170,35 @@ def fatigue_check(tensors, options, key, yield_strength):
     return {"ratio": ratio, "enduranceLimit": limit, **(worst or {})}
 
 
+def merge(*sets):
+    """Add up several sets of nodal forces."""
+    total = {}
+    for found in sets:
+        for node, vector in found.items():
+            old = total.setdefault(node, [0.0, 0.0, 0.0])
+            for i in range(3):
+                old[i] += vector[i]
+    return total
+
+
+def probe(skin, where):
+    """Result at the surface mesh point nearest to each requested position."""
+    out = []
+    for target in where:
+        if len(target) != 3:
+            raise ValueError("Each probe is [x, y, z]")
+        at = [float(v) for v in target]
+        i = min(range(len(skin["points"])), key=lambda k: math.dist(skin["points"][k], at))
+        out.append({
+            "asked": at,
+            "point": skin["points"][i],
+            "distance": math.dist(skin["points"][i], at),
+            "displacement": skin["disp"][i],
+            "vonMises": skin["stress"][i],
+        })
+    return out
+
+
 def run(step, spec):
     supports = [{"directions": "xyz", **s} for s in spec.get("supports") or []]
     check_supports(supports)
@@ -175,8 +209,10 @@ def run(step, spec):
     force = [float(v) for v in spec.get("force") or [0, 0, 0]]
     pressure = float(spec.get("pressure") or 0)
     gravity = bool(spec.get("gravity"))
-    if not (any(force) or pressure or gravity):
-        raise ValueError("Enter a force or a pressure, or turn on self-weight")
+    twist = spec.get("torque") or {}
+    moment = float(twist.get("value") or 0)
+    if not (any(force) or pressure or gravity or moment):
+        raise ValueError("Enter a force, pressure or torque, or turn on self-weight")
     view = analyze({"type": "faces", "step": step})
     size = float(spec.get("size") or view["size"])
     if size <= 0:
@@ -189,19 +225,30 @@ def run(step, spec):
         path = os.path.join(folder, "part.step")
         with open(path, "w") as f:
             f.write(step)
-        nodes, tets, triangles = mesh(path, size, [*groups, load])
+        turned = select(view, [str(f) for f in twist.get("faces") or []]) if moment else []
+        nodes, tets, triangles = mesh(path, size, [*groups, load, turned])
+        twisted = triangles.pop()
         loaded = triangles.pop()
+        applied_force = nodal_loads(nodes, tets, loaded, force, 0, False, material["rho"])
+        if moment:
+            applied_force = merge(applied_force, traction.torque(nodes, twisted, twist.get("axis"), moment))
         text, restraints = build(
-            nodes, tets, supports, triangles, loaded, force, pressure, gravity, material
+            nodes, tets, supports, triangles, loaded, pressure, gravity, material, applied_force
         )
         forces, disp, tensors = parse(run_ccx(text, folder))
     every = [t for values in tensors.values() for t in values]
-    peak = max(stress.von_mises(t) for t in every)
+    corners = stress.nodal(tets, tensors)
+    sampled = max(stress.von_mises(t) for t in every)
+    # Integration points sit inside the elements, so the surface value can be higher. Use the worst.
+    peak = max(sampled, max(stress.von_mises(t) for t in corners.values()))
+    every += corners.values()
     shear = max(stress.tresca(t) for t in every)
-    external = nodal_loads(nodes, tets, loaded, force, pressure, gravity, material["rho"])
+    spread = nodal_loads(nodes, tets, loaded, [0, 0, 0], pressure, gravity, material["rho"])
+    external = merge(applied_force, spread)
     react = reactions(forces, restraints, external)
     push_total = [sum(v[i] for v in external.values()) for i in range(3)]
-    scale = math.hypot(*push_total) or 1.0
+    # A pure torque has no resultant force, so compare with the size of the forces applied.
+    scale = sum(math.hypot(*v) for v in external.values()) or 1.0
     mises = {n: [stress.von_mises(t) for t in values] for n, values in tensors.items()}
     out = {
         "nodes": len(nodes),
@@ -209,6 +256,7 @@ def run(step, spec):
         "material": material["name"],
         "maxDisplacement": max(math.hypot(*u) for u in disp.values()),
         "maxVonMises": peak,
+        "maxVonMisesSampled": sampled,
         "maxPrincipal": max(stress.principal(t)[0] for t in every),
         "minPrincipal": min(stress.principal(t)[2] for t in every),
         "maxTresca": shear,
@@ -219,6 +267,11 @@ def run(step, spec):
         "imbalance": math.hypot(*(react[i] + push_total[i] for i in range(3))) / scale,
         "surface": surface(nodes, tets, disp, mises),
     }
+    # Colour and probe the surface with the extrapolated corner values.
+    at_point = {tuple(nodes[n]): stress.von_mises(t) for n, t in corners.items()}
+    out["surface"]["stress"] = [at_point[tuple(p)] for p in out["surface"]["points"]]
+    if spec.get("probes"):
+        out["probes"] = probe(out["surface"], spec["probes"])
     if "fatigue" in spec:
         out["fatigue"] = fatigue_check(tensors, spec["fatigue"] or {}, key, material["yield"])
     return out
