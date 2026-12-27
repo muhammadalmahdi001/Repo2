@@ -1,14 +1,18 @@
-// Laptop-only start: the normal CADbook app plus /solver, which uses python/server.py.
+// Laptop-only start: the normal CADbook app plus /solver and /thermal, which use python/server.py.
 // Android and Render keep using server/index.js and are unchanged.
 import { readFile } from 'node:fs/promises';
 import { createApp } from './index.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const SOLVER = process.env.SOLVER_URL ?? 'http://127.0.0.1:8765';
+const html = 'text/html; charset=utf-8';
+const js = 'text/javascript; charset=utf-8';
 const PAGES = {
-  '/solver': ['solver.html', 'text/html; charset=utf-8'],
-  '/solver.js': ['solver.js', 'text/javascript; charset=utf-8'],
-  '/viewer.js': ['viewer.js', 'text/javascript; charset=utf-8'],
+  '/solver': ['solver.html', html],
+  '/solver.js': ['solver.js', js],
+  '/viewer.js': ['viewer.js', js],
+  '/thermal': ['thermal.html', html],
+  '/thermal.js': ['thermal.js', js],
 };
 const API = { 'GET /api/solver/materials': '/materials', 'POST /api/solver/analyze': '/analyze' };
 
@@ -47,4 +51,4 @@ server.on('request', async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => console.log(`Solver page: http://127.0.0.1:${PORT}/solver`));
+server.listen(PORT, '127.0.0.1', () => console.log(`Solver pages: http://127.0.0.1:${PORT}/solver and /thermal`));

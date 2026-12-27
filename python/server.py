@@ -1,6 +1,7 @@
 """Local solver service. Listens on this computer only."""
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import thermal
 from analysis import analyze
 from materials import MATERIALS
 
@@ -23,8 +24,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/analyze" or self.headers.get("content-type") != "application/json":
             return self.reply(404, {"error": "Not found"})
         try:
-            body = self.rfile.read(int(self.headers["content-length"]))
-            self.reply(200, analyze(json.loads(body)))
+            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            solver = thermal.run if body.get("type") == "thermal" else analyze
+            self.reply(200, solver(body))
         except Exception as error:
             self.reply(400, {"error": str(error)})
 
