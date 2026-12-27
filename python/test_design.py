@@ -28,9 +28,9 @@ class Numbers(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("CCX") or shutil.which("ccx"), "CalculiX not found")
 class AgainstTheory(unittest.TestCase):
     def test_stress_at_a_hole(self):
-        """Heywood: Kt = 2 + (1 - d/W)^3 on the net section."""
+        """Heywood: Kt = 2 + (1 - d/W)^3 on the net section. A 2 mm mesh reads about 9% low."""
         step = parts.plate(120, 40, 4, 10)
-        out = analyze(study.request_for(step, ["x-min"], ["x-max"], 2, pressure=-50))
+        out = analyze(study.request_for(step, ["x-min"], ["x-max"], 1.4, pressure=-50))
         expected = (2 + 0.75**3) * 50 / 0.75
         self.assertLess(abs(out["maxVonMises"] / expected - 1), 0.08, out["maxVonMises"])
 
