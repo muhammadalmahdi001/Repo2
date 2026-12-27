@@ -1,7 +1,8 @@
-"""Static and natural-frequency analysis with data for the 3D view."""
+"""Face preview, static and natural-frequency analysis."""
 import math, os, shutil, subprocess, tempfile
+import geometry
 from materials import MATERIALS
-from solve import mesh, deck
+from solve import deck
 
 FACES = ((0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3))
 
@@ -82,19 +83,25 @@ def surface(nodes, tets, disp, stress):
 
 
 def analyze(req):
-    material = MATERIALS[req.get("material", "s235")]
-    size = float(req["size"])
-    if size <= 0:
-        raise ValueError("Mesh size must be above zero")
-    force = [float(v) for v in req["force"]]
-    modal = req.get("type") == "modal"
-    if not modal and not any(force):
-        raise ValueError("Enter a force")
     with tempfile.TemporaryDirectory() as folder:
         step = os.path.join(folder, "part.step")
         with open(step, "w") as f:
             f.write(req["step"])
-        nodes, tets, fixed, loaded = mesh(step, size, req["fix"], req["load"])
+        if req.get("type") == "faces":
+            return geometry.preview(step)
+        material = MATERIALS[req.get("material", "s235")]
+        size = float(req["size"])
+        if size <= 0:
+            raise ValueError("Mesh size must be above zero")
+        force = [float(v) for v in req["force"]]
+        modal = req.get("type") == "modal"
+        if not modal and not any(force):
+            raise ValueError("Enter a force")
+        fix, load = req["fix"], req["load"]
+        if set(fix) & set(load):
+            raise ValueError("A face cannot be both fixed and loaded")
+        # A frequency run has no load, so the fixed faces stand in for the unused load list.
+        nodes, tets, fixed, loaded = geometry.mesh(step, size, fix, fix if modal else load)
         text = deck(nodes, tets, fixed, loaded, force, material["e"], material["nu"])
         text = text.replace("*SOLID SECTION", f"*DENSITY\n{material['rho']}\n*SOLID SECTION")
         if modal:

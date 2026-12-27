@@ -14,22 +14,22 @@
 <h1>CADbook solver</h1>
 <main>
   <form id="form">
-    <label>STEP file <input id="file" type="file" accept=".step,.stp" required /></label>
+    <label>STEP file <input id="file" type="file" accept=".step,.stp" /></label>
+    <label>Clicking a face marks it <select id="role"><option value="fix">Fixed (blue)</option><option value="load">Loaded (red)</option></select></label>
     <label>Analysis <select id="type"><option value="static">Static stress</option><option value="modal">Natural frequencies</option></select></label>
     <label>Material <select id="material"></select></label>
     <label>Mesh size (mm) <input id="size" type="number" value="4" step="any" /></label>
-    <label>Fixed face <select id="fix"></select></label>
-    <label>Loaded face <select id="load"></select></label>
     <label>Force X (N) <input id="fx" type="number" value="0" step="any" /></label>
     <label>Force Y (N) <input id="fy" type="number" value="0" step="any" /></label>
     <label>Force Z (N) <input id="fz" type="number" value="-100" step="any" /></label>
     <button id="run">Run</button>
+    <button id="faces" type="button">Back to faces</button>
   </form>
   <section>
     <pre id="out"></pre>
     <canvas id="view" width="600" height="450"></canvas>
     <label>Deformation scale <input id="scale" type="range" min="0" max="100" value="20" /></label>
-    <p>Drag to rotate. Blue is low stress, red is high.</p>
+    <p>In results, blue is low stress and red is high.</p>
   </section>
 </main>
 <script src="/viewer.js"></script>

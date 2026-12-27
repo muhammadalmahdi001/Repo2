@@ -1,8 +1,36 @@
 const $ = (id) => document.getElementById(id);
-for (const id of ['fix', 'load']) {
-  for (const face of ['x-min', 'x-max', 'y-min', 'y-max', 'z-min', 'z-max']) $(id).add(new Option(face));
+const roles = new Map(); // face number -> 'fix' or 'load'
+let part = null;
+let step = '';
+
+const facesWith = (role) => [...roles].filter(([, r]) => r === role).map(([face]) => face);
+const say = (text) => ($('out').textContent = text);
+const chosen = () => `Fixed faces: ${facesWith('fix').length}, loaded faces: ${facesWith('load').length}`;
+
+async function call(body) {
+  const reply = await fetch('/api/solver/analyze', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const result = await reply.json();
+  if (result.error) throw new Error(result.error);
+  return result;
 }
-$('load').value = 'x-max';
+
+function showPart() {
+  if (!part) return;
+  Viewer.show(part, {
+    paint: (face) => ({ fix: '#2563eb', load: '#dc2626' })[roles.get(face)] ?? '#b8b8b8',
+    pick: (face) => {
+      const role = $('role').value;
+      if (roles.get(face) === role) roles.delete(face);
+      else roles.set(face, role);
+      say(chosen());
+      Viewer.draw();
+    },
+  });
+}
 
 fetch('/api/solver/materials')
   .then((r) => r.json())
@@ -10,7 +38,24 @@ fetch('/api/solver/materials')
     if (list.error) throw new Error(list.error);
     for (const [key, m] of Object.entries(list)) $('material').add(new Option(m.name, key));
   })
-  .catch((error) => ($('out').textContent = `${error.message}. Start it, then reload this page.`));
+  .catch((error) => say(`${error.message}. Start it, then reload this page.`));
+
+$('file').onchange = async () => {
+  roles.clear();
+  part = null;
+  Viewer.show(null);
+  if (!$('file').files[0]) return;
+  say('Reading faces...');
+  try {
+    step = await $('file').files[0].text();
+    part = await call({ type: 'faces', step });
+    $('size').value = part.size;
+    showPart();
+    say('Click faces to fix or load them. Drag to rotate.');
+  } catch (error) {
+    say(error.message);
+  }
+};
 
 function report(r) {
   const head = `${r.material}, mass ${r.massKg.toPrecision(3)} kg\nNodes: ${r.nodes}, elements: ${r.elements}\n`;
@@ -25,30 +70,31 @@ function report(r) {
   );
 }
 
+$('faces').onclick = showPart;
+
 $('form').onsubmit = async (event) => {
   event.preventDefault();
+  if (!part) return say('Choose a STEP file first.');
+  const fix = facesWith('fix');
+  const load = facesWith('load');
+  if (!fix.length) return say('Click at least one face to fix.');
+  if ($('type').value === 'static' && !load.length) return say('Click at least one face to load.');
   $('run').disabled = true;
-  $('out').textContent = 'Solving...';
-  Viewer.show(null);
+  say('Solving...');
   try {
-    const reply = await fetch('/api/solver/analyze', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        step: await $('file').files[0].text(),
-        type: $('type').value,
-        material: $('material').value,
-        size: $('size').value,
-        fix: $('fix').value,
-        load: $('load').value,
-        force: [$('fx').value, $('fy').value, $('fz').value],
-      }),
+    const result = await call({
+      step,
+      type: $('type').value,
+      material: $('material').value,
+      size: $('size').value,
+      fix,
+      load,
+      force: [$('fx').value, $('fy').value, $('fz').value],
     });
-    const r = await reply.json();
-    $('out').textContent = r.error ?? report(r);
-    if (r.surface) Viewer.show(r.surface);
+    say(report(result));
+    if (result.surface) Viewer.show(result.surface);
   } catch (error) {
-    $('out').textContent = error.message;
+    say(error.message);
   }
   $('run').disabled = false;
 };
