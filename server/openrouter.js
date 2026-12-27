@@ -30,8 +30,11 @@ Assistant.prototype.call = async function (messages, context, options = {}) {
   if (!key) return fallback.call(this, messages, context, options);
   const model = modelName();
   // Cap the reply so OpenRouter does not reserve credit for the model's full output limit.
-  const fetcher = (url, init) =>
-    this.fetcher(url, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), max_tokens: 16384 }) });
+  const fetcher = async (url, init) => {
+    const res = await this.fetcher(url, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), max_tokens: 16384 }) });
+    if (!res.ok) console.error(`Draw: OpenRouter says: ${(await res.clone().text()).slice(0, 300)}`);
+    return res;
+  };
   options.onDelta?.('thinking', `Asking OpenRouter (${model})...\n`);
   try {
     const reply = await deepseekStream(
