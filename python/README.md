@@ -32,12 +32,15 @@ material, so real parts buckle earlier. Stocky parts yield before they buckle: c
 
 ## Strength and fatigue check
 
+Open http://127.0.0.1:3000/strength, or run it from Command Prompt:
+
     python python\strength.py part.step job.json --vtk result.vtk
 
 The job file format is at the top of `python/strength.py`. Supports can hold single directions
 (rollers and symmetry planes). The result lists principal, von Mises and Tresca stresses, the support
 reactions with their imbalance against the applied load, and, for steels, Goodman, Soderberg and
-Gerber factors.
+Gerber factors. A torque can be put on a face, and probe points report the stress and movement at
+the nearest surface mesh point.
 
 Limits: the reaction check is approximate on curved faces. Fatigue is a screening estimate for smooth
 parts under constant-amplitude loading; stress concentrations from sharp corners depend on the mesh.

@@ -1,4 +1,4 @@
-// Laptop-only start: the normal CADbook app plus /solver, /thermal and /design, which use
+// Laptop-only start: the normal CADbook app plus /solver, /thermal, /design and /strength, which use
 // python/server.py. Android and Render keep using server/index.js and are unchanged.
 import { readFile } from 'node:fs/promises';
 import { createApp } from './index.js';
@@ -16,8 +16,13 @@ const PAGES = {
   '/design': ['design.html', html],
   '/design.js': ['design.js', js],
   '/cancel.js': ['cancel.js', js],
+  '/strength': ['strength.html', html],
+  '/strength.js': ['strength.js', js],
 };
-const API = { 'GET /api/solver/materials': '/materials', 'POST /api/solver/analyze': '/analyze' };
+const API = {
+  'GET /api/solver/materials': '/materials',
+  'POST /api/solver/analyze': '/analyze',
+};
 
 const { server } = await createApp();
 const [app] = server.listeners('request');
@@ -61,5 +66,5 @@ server.on('request', async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () =>
-  console.log(`Solver pages: http://127.0.0.1:${PORT}/solver, /thermal and /design`)
+  console.log(`Solver pages: http://127.0.0.1:${PORT}/solver, /thermal, /design and /strength`),
 );
