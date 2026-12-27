@@ -1,7 +1,8 @@
 """Local solver service. Listens on this computer only."""
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from solve import solve
+from analysis import analyze
+from materials import MATERIALS
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -13,13 +14,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_GET(self):
+        if self.path != "/materials":
+            return self.reply(404, {"error": "Not found"})
+        self.reply(200, MATERIALS)
+
     def do_POST(self):
-        if self.path != "/static" or self.headers.get("content-type") != "application/json":
+        if self.path != "/analyze" or self.headers.get("content-type") != "application/json":
             return self.reply(404, {"error": "Not found"})
         try:
-            b = json.loads(self.rfile.read(int(self.headers["content-length"])))
-            args = (b["step"], float(b["size"]), b["fix"], b["load"], [float(v) for v in b["force"]])
-            self.reply(200, solve(*args, float(b.get("e", 210000)), float(b.get("nu", 0.3))))
+            body = self.rfile.read(int(self.headers["content-length"]))
+            self.reply(200, analyze(json.loads(body)))
         except Exception as error:
             self.reply(400, {"error": str(error)})
 

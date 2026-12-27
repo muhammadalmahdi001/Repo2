@@ -1,0 +1,115 @@
+"""Static and natural-frequency analysis with data for the 3D view."""
+import math, os, shutil, subprocess, tempfile
+from materials import MATERIALS
+from solve import mesh, deck
+
+FACES = ((0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3))
+
+
+def run_ccx(text, folder):
+    ccx = os.environ.get("CCX") or shutil.which("ccx")
+    if not ccx:
+        raise ValueError("CalculiX (ccx) not found. Set CCX to its full path.")
+    with open(os.path.join(folder, "job.inp"), "w") as f:
+        f.write(text)
+    done = subprocess.run([ccx, "-i", "job"], cwd=folder, capture_output=True, text=True, timeout=900)
+    dat = os.path.join(folder, "job.dat")
+    if done.returncode or not os.path.exists(dat):
+        raise ValueError("CalculiX failed: " + done.stdout[-500:])
+    with open(dat) as f:
+        return f.read()
+
+
+def tet_volume(nodes, tet):
+    a, b, c, d = (nodes[n] for n in tet[:4])
+    u, v, w = ([p[i] - a[i] for i in range(3)] for p in (b, c, d))
+    cross = (v[1] * w[2] - v[2] * w[1], v[2] * w[0] - v[0] * w[2], v[0] * w[1] - v[1] * w[0])
+    return abs(sum(u[i] * cross[i] for i in range(3))) / 6
+
+
+def frequencies(dat):
+    found, reading = [], False
+    for line in dat.splitlines():
+        if "E I G E N V A L U E" in line:
+            reading = True
+        elif "P A R T I C I P" in line:
+            break
+        f = line.split()
+        if reading and len(f) == 5 and f[0].isdigit():
+            found.append(float(f[3]))
+    return found
+
+
+def fields(dat):
+    mode, disp, stress = None, {}, {}
+    for line in dat.splitlines():
+        low, f = line.lower(), line.split()
+        if "displacements" in low:
+            mode = "u"
+        elif "stresses" in low:
+            mode = "s"
+        elif mode == "u" and len(f) == 4:
+            disp[int(f[0])] = [float(v) for v in f[1:]]
+        elif mode == "s" and len(f) >= 8:
+            x, y, z, xy, xz, yz = map(float, f[2:8])
+            vm = math.sqrt(0.5 * ((x - y) ** 2 + (y - z) ** 2 + (z - x) ** 2) + 3 * (xy**2 + xz**2 + yz**2))
+            stress.setdefault(int(f[0]), []).append(vm)
+    return disp, stress
+
+
+def surface(nodes, tets, disp, stress):
+    """Outer triangles, with each corner's stress averaged over the elements that share it."""
+    seen, at_node = {}, {}
+    for number, tet in enumerate(tets, 1):
+        values = stress[number]
+        mean = sum(values) / len(values)
+        for n in tet[:4]:
+            at_node.setdefault(n, []).append(mean)
+        for face in FACES:
+            tri = [tet[i] for i in face]
+            key = tuple(sorted(tri))
+            seen[key] = None if key in seen else tri
+    index, out = {}, {"points": [], "disp": [], "stress": [], "triangles": []}
+    for tri in filter(None, seen.values()):
+        for n in tri:
+            if n not in index:
+                index[n] = len(index)
+                out["points"].append(nodes[n])
+                out["disp"].append(disp[n])
+                out["stress"].append(sum(at_node[n]) / len(at_node[n]))
+        out["triangles"].append([index[n] for n in tri])
+    return out
+
+
+def analyze(req):
+    material = MATERIALS[req.get("material", "s235")]
+    size = float(req["size"])
+    if size <= 0:
+        raise ValueError("Mesh size must be above zero")
+    force = [float(v) for v in req["force"]]
+    modal = req.get("type") == "modal"
+    if not modal and not any(force):
+        raise ValueError("Enter a force")
+    with tempfile.TemporaryDirectory() as folder:
+        step = os.path.join(folder, "part.step")
+        with open(step, "w") as f:
+            f.write(req["step"])
+        nodes, tets, fixed, loaded = mesh(step, size, req["fix"], req["load"])
+        text = deck(nodes, tets, fixed, loaded, force, material["e"], material["nu"])
+        text = text.replace("*SOLID SECTION", f"*DENSITY\n{material['rho']}\n*SOLID SECTION")
+        if modal:
+            text = text.split("*STEP")[0] + "*STEP\n*FREQUENCY\n6\n*END STEP\n"
+        dat = run_ccx(text, folder)
+    mass = sum(tet_volume(nodes, t) for t in tets) * material["rho"] * 1000
+    out = {"nodes": len(nodes), "elements": len(tets), "massKg": mass, "material": material["name"]}
+    if modal:
+        return {**out, "frequencies": frequencies(dat)}
+    disp, stress = fields(dat)
+    peak = max(max(v) for v in stress.values())
+    return {
+        **out,
+        "maxDisplacement": max(math.hypot(*u) for u in disp.values()),
+        "maxVonMises": peak,
+        "safetyFactor": material["yield"] / peak if peak else None,
+        "surface": surface(nodes, tets, disp, stress),
+    }

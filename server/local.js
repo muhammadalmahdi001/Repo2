@@ -8,7 +8,9 @@ const SOLVER = process.env.SOLVER_URL ?? 'http://127.0.0.1:8765';
 const PAGES = {
   '/solver': ['solver.html', 'text/html; charset=utf-8'],
   '/solver.js': ['solver.js', 'text/javascript; charset=utf-8'],
+  '/viewer.js': ['viewer.js', 'text/javascript; charset=utf-8'],
 };
+const API = { 'GET /api/solver/materials': '/materials', 'POST /api/solver/analyze': '/analyze' };
 
 const { server } = await createApp();
 const [app] = server.listeners('request');
@@ -16,7 +18,8 @@ server.removeAllListeners('request');
 
 server.on('request', async (req, res) => {
   const page = PAGES[req.url];
-  if (!page && req.url !== '/api/solver/static') return app(req, res);
+  const target = API[`${req.method} ${req.url}`];
+  if (!page && !target) return app(req, res);
   const send = (status, type, body) => {
     res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
     res.end(body);
@@ -26,13 +29,17 @@ server.on('request', async (req, res) => {
     // Refuse other host names, so a web site cannot reach the solver through DNS tricks.
     if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host)) return fail(403, 'Forbidden');
     if (page) return send(200, page[1], await readFile(new URL(`./local/${page[0]}`, import.meta.url)));
-    if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') return fail(404, 'Not found');
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const reply = await fetch(`${SOLVER}/static`, {
-      method: 'POST',
+    let body;
+    if (req.method === 'POST') {
+      if (req.headers['content-type'] !== 'application/json') return fail(415, 'Send JSON');
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      body = Buffer.concat(chunks);
+    }
+    const reply = await fetch(SOLVER + target, {
+      method: req.method,
       headers: { 'content-type': 'application/json' },
-      body: Buffer.concat(chunks),
+      body,
     });
     send(reply.status, 'application/json', await reply.text());
   } catch {
