@@ -1,0 +1,31 @@
+# Local Python solver (Windows laptop)
+
+Gmsh meshes a STEP solid (10-node tetrahedra) and CalculiX solves it. Units: mm, N, MPa.
+
+Start it from the repository folder in Command Prompt:
+
+    set CCX=C:\full\path\to\ccx_dynamic.exe
+    start-windows.bat
+
+Then open http://127.0.0.1:3000/solver (static, mesh check, natural frequencies, linear buckling)
+or http://127.0.0.1:3000/thermal (steady heat).
+
+## Test
+
+    python -m unittest discover -s python
+
+The tests are skipped if CalculiX is not found. They compare a 200 x 10 x 10 mm steel bar with theory:
+
+| Case | Theory | Allowed error |
+| --- | --- | --- |
+| Cantilever tip force | bending plus shear | 2% |
+| Self-weight | q L^4 / 8 E I | 3% |
+| End pressure | p L / E | 3% |
+| First natural frequency | cantilever beam | 2% |
+| Buckling | Euler, fixed-free column | 3% |
+| Heat input | P L / k A | 1% |
+
+## Buckling limits
+
+The factor multiplies every applied load, self-weight included. It assumes a perfect part and elastic
+material, so real parts buckle earlier. Stocky parts yield before they buckle: check static stress too.

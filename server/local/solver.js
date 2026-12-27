@@ -8,6 +8,8 @@ const facesWith = (role) => [...roles].filter(([, r]) => r === role).map(([face]
 const say = (text) => ($('out').textContent = text);
 const chosen = () => `Fixed faces: ${facesWith('fix').length}, loaded faces: ${facesWith('load').length}`;
 
+$('type').add(new Option('Linear buckling', 'buckling'));
+
 async function call(body) {
   const reply = await fetch('/api/solver/analyze', {
     method: 'POST',
@@ -60,6 +62,14 @@ $('file').onchange = async () => {
 };
 
 function summary(r) {
+  if (r.factors) {
+    const verdict =
+      r.critical === null
+        ? 'No buckling under this load direction.'
+        : `Critical load = ${r.critical.toPrecision(4)} x applied load${r.critical < 1 ? ' (IT BUCKLES)' : ''}`;
+    const list = r.factors.map((f, i) => `Mode ${i + 1}: factor ${f.toPrecision(4)}`).join('\n');
+    return `${r.material}\nNodes: ${r.nodes}, elements: ${r.elements}\n${verdict}\n${list}\nIdeal linear estimate: real parts buckle earlier.`;
+  }
   const head = `${r.material}, mass ${r.massKg.toPrecision(3)} kg\nNodes: ${r.nodes}, elements: ${r.elements}\n`;
   if (r.frequencies) {
     return head + r.frequencies.map((f, i) => `Mode ${i + 1}: ${f.toFixed(1)} Hz`).join('\n');
