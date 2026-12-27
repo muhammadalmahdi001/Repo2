@@ -9,6 +9,7 @@ import { Auth, HttpError, Limiter } from './auth.js';
 import { Assistant, DEFAULT_MODELS } from './ai.js';
 import { runProgram } from './live.js';
 import { solverPage } from './solverpages.js';
+import { EngineeringService } from './engineering.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MIME = {
@@ -96,6 +97,7 @@ export async function createApp(options = {}) {
     perUser: { max: Number(env.AI_USER_RPM) || 6, windowMs: 60_000 },
     overall: { max: Number(env.AI_RPM) || 10, windowMs: 60_000 },
   });
+  const engineering = new EngineeringService({ env, fetcher: options.aiFetcher ?? fetch });
   const ip = (req) => String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
 
   const config = () => ({
@@ -107,6 +109,7 @@ export async function createApp(options = {}) {
     stableSessions: auth.secretFromEnv,
     compute: 'client',
     ai: assistant.info(),
+    engineering: engineering.info(),
   });
 
   const runs = new Limiter(10, 60000);
@@ -143,6 +146,11 @@ export async function createApp(options = {}) {
         emit('error', error.status ? error.message : 'The request failed');
       }
       return res.end();
+    }
+    if (route === 'POST /api/ai/interpret') {
+      const p = auth.authenticate(req);
+      const body = await readJson(req, 100_000);
+      return sendJson(res, 200, await engineering.interpret({ userId: p.sub, text: body.text, provider: body.provider, apiKey: body.apiKey, model: body.model }));
     }
     const login = {
       'POST /api/auth/register': (body) => auth.register(body),
@@ -226,7 +234,7 @@ export async function createApp(options = {}) {
       sendJson(res, status, { error: status === 500 ? 'Server error' : error.message });
     }
   });
-  return { server, auth, assistant };
+  return { server, auth, assistant, engineering };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
