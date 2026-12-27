@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { clearSession, getConfig, loadSession, login, loginWithCode, register, saveSession, whoami } from './lib/api.js';
+import { detectDevice } from './lib/local.js';
 import { AppProvider, JobBar } from './ui/app.jsx';
 import Login from './pages/Login.jsx';
 import Home from './pages/Home.jsx';
@@ -30,10 +31,12 @@ export default function App() {
   const [session, setSession] = useState(() => loadSession());
   const [checking, setChecking] = useState(Boolean(loadSession()));
   const [seed, setSeed] = useState(null);
+  const [device, setDevice] = useState({ kind: 'browser', solver: false });
   const hash = useHash();
 
   useEffect(() => {
     getConfig().then(setConfig).catch(() => setConfig({ offline: true, registration: 'open', accessCode: false }));
+    detectDevice().then(setDevice);
   }, []);
 
   useEffect(() => {
@@ -65,7 +68,16 @@ export default function App() {
 
   const match = /^#\/p\/([\w-]+)/.exec(hash);
   const route = match ? 'workspace' : (/^#\/(\w+)/.exec(hash)?.[1] ?? 'home');
-  const NAV = [['home', 'home', 'Home'], ['autodraw', 'ruler', 'Draw'], ['projects', 'folder', 'Projects'], ['simulate', 'chip', 'Simulate'], ['library', 'library', 'Library'], ['device', 'info', 'Settings']];
+  // On a laptop with the Python solver running, a Solver entry opens the full solver pages.
+  const NAV = [
+    ['home', 'home', 'Home'],
+    ['autodraw', 'ruler', 'Draw'],
+    ['projects', 'folder', 'Projects'],
+    ['simulate', 'chip', 'Simulate'],
+    ['library', 'library', 'Library'],
+    ...(device.solver ? [['solver', 'chip', 'Solver', '/solver']] : []),
+    ['device', 'info', 'Settings'],
+  ];
   const openExample = (ex) => {
     setSeed(ex);
     go('#/autodraw');
@@ -79,24 +91,39 @@ export default function App() {
     route === 'library' ? <Library onOpen={openExample} /> :
     route === 'device' ? <Device config={config} /> :
     <Home config={config} />;
+  const deviceLabel =
+    device.kind === 'laptop'
+      ? device.solver ? 'Laptop with Python solver' : 'Laptop, Python solver not running'
+      : device.kind === 'android' ? 'Android, in the browser' : 'In the browser';
   return (
     <AppProvider key={session.user.id} user={session.user}>
       <div className="shell">
         <aside className="nav">
           <div className="logo brand" role="img" aria-label="CADbook" />
           <nav className="nav-list">
-            {NAV.map(([id, icon, label]) => (
-              <a key={id} href={id === 'home' ? '#/' : `#/${id}`} className={`item ${route === id || (route === 'workspace' && id === 'projects') ? 'on' : ''}`}><Icon name={icon} />{label}</a>
+            {NAV.map(([id, icon, label, href]) => (
+              <a key={id} href={href ?? (id === 'home' ? '#/' : `#/${id}`)} className={`item ${route === id || (route === 'workspace' && id === 'projects') ? 'on' : ''}`}><Icon name={icon} />{label}</a>
             ))}
           </nav>
           <div className="spacer" />
           <div className="nav-foot">
+            <div className="muted" style={{ fontSize: 12, padding: '0 4px 6px' }}>{deviceLabel}</div>
             <div className="userchip"><div className="avatar">{initials}</div><div className="grow"><b>{session.user.name}</b></div></div>
             <button className="small" onClick={signOut}><Icon name="signout" size={16} />Sign out</button>
           </div>
         </aside>
         <div className="main">
           <JobBar />
+          {route === 'simulate' && device.solver && (
+            <div className="note" style={{ margin: '12px 16px 0' }}>
+              This laptop has the Python solver. For full 3D analysis, thermal stress and sizing, open the <a href="/solver">Solver</a>, <a href="/thermal">Thermal</a> or <a href="/design">Design</a> page.
+            </div>
+          )}
+          {route === 'simulate' && device.kind === 'laptop' && !device.solver && (
+            <div className="note" style={{ margin: '12px 16px 0' }}>
+              The Python solver is not running on this laptop, so only the in-browser checks are available. Start it with start-windows.bat.
+            </div>
+          )}
           <div className="content">{page}</div>
           <nav className="tabbar">
             {NAV.slice(0, 5).map(([id, icon, label]) => <a key={id} href={id === 'home' ? '#/' : `#/${id}`} className={route === id ? 'on' : ''}><Icon name={icon} /><span>{label}</span></a>)}
