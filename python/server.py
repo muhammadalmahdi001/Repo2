@@ -3,6 +3,7 @@ import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import buckling
 import thermal
+import webtools
 from analysis import analyze
 from materials import MATERIALS
 
@@ -26,7 +27,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"error": "Not found"})
         try:
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-            solvers = {"thermal": thermal.run, "buckling": buckling.run}
+            solvers = {"thermal": thermal.run, "buckling": buckling.run, **webtools.HANDLERS}
             self.reply(200, solvers.get(body.get("type"), analyze)(body))
         except Exception as error:
             self.reply(400, {"error": str(error)})

@@ -1,5 +1,5 @@
-// Laptop-only start: the normal CADbook app plus /solver and /thermal, which use python/server.py.
-// Android and Render keep using server/index.js and are unchanged.
+// Laptop-only start: the normal CADbook app plus /solver, /thermal and /design, which use
+// python/server.py. Android and Render keep using server/index.js and are unchanged.
 import { readFile } from 'node:fs/promises';
 import { createApp } from './index.js';
 
@@ -13,6 +13,8 @@ const PAGES = {
   '/viewer.js': ['viewer.js', js],
   '/thermal': ['thermal.html', html],
   '/thermal.js': ['thermal.js', js],
+  '/design': ['design.html', html],
+  '/design.js': ['design.js', js],
 };
 const API = { 'GET /api/solver/materials': '/materials', 'POST /api/solver/analyze': '/analyze' };
 
@@ -31,8 +33,10 @@ server.on('request', async (req, res) => {
   const fail = (status, error) => send(status, 'application/json', JSON.stringify({ error }));
   try {
     // Refuse other host names, so a web site cannot reach the solver through DNS tricks.
-    if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host)) return fail(403, 'Forbidden');
-    if (page) return send(200, page[1], await readFile(new URL(`./local/${page[0]}`, import.meta.url)));
+    if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host))
+      return fail(403, 'Forbidden');
+    if (page)
+      return send(200, page[1], await readFile(new URL(`./local/${page[0]}`, import.meta.url)));
     let body;
     if (req.method === 'POST') {
       if (req.headers['content-type'] !== 'application/json') return fail(415, 'Send JSON');
@@ -51,4 +55,6 @@ server.on('request', async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => console.log(`Solver pages: http://127.0.0.1:${PORT}/solver and /thermal`));
+server.listen(PORT, '127.0.0.1', () =>
+  console.log(`Solver pages: http://127.0.0.1:${PORT}/solver, /thermal and /design`)
+);
