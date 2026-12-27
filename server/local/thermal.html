@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CADbook heat</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 1rem auto; padding: 0 1rem; }
+  label { display: block; margin: 0.5rem 0; }
+  input, select { width: 100%; box-sizing: border-box; padding: 0.35rem; }
+  canvas { width: 100%; border: 1px solid #999; touch-action: none; }
+</style>
+<h1>Heat analysis</h1>
+<p><a href="/solver">Stress and frequency</a></p>
+<label>STEP file <input id="file" type="file" accept=".step,.stp" /></label>
+<label>Clicking a face marks it <select id="role"><option value="load">Hot (red)</option><option value="fix">Cold (blue)</option></select></label>
+<label>Material <select id="material"></select></label>
+<label>Mesh size (mm) <input id="size" type="number" value="4" step="any" /></label>
+<label>Hot faces are set by <select id="mode"><option value="temp">Temperature (&deg;C)</option><option value="power">Heat input (W)</option></select></label>
+<label>Hot value <input id="value" type="number" value="100" step="any" /></label>
+<label>Cold face temperature (&deg;C) <input id="cold" type="number" value="20" step="any" /></label>
+<button id="run">Run</button>
+<pre id="out"></pre>
+<canvas id="view" width="600" height="450"></canvas>
+<input id="scale" type="hidden" value="0" />
+<p>Blue is the coldest point and red the hottest. Faces left unmarked are insulated.</p>
+<script src="/viewer.js"></script>
+<script src="/thermal.js"></script>

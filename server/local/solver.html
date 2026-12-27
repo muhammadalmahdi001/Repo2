@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CADbook solver</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 1rem auto; padding: 0 1rem; }
+  main { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+  form { flex: 1 1 260px; }
+  section { flex: 2 1 400px; }
+  label { display: block; margin: 0.5rem 0; }
+  input:not([type='checkbox']), select { width: 100%; box-sizing: border-box; padding: 0.35rem; }
+  canvas { width: 100%; border: 1px solid #999; touch-action: none; }
+  pre { white-space: pre-wrap; }
+</style>
+<h1>CADbook solver</h1>
+<main>
+  <form id="form">
+    <label>STEP file <input id="file" type="file" accept=".step,.stp" /></label>
+    <label>Clicking a face marks it <select id="role"><option value="fix">Fixed (blue)</option><option value="load">Loaded (red)</option></select></label>
+    <label>Analysis <select id="type"><option value="static">Static stress</option><option value="check">Static with mesh check</option><option value="modal">Natural frequencies</option></select></label>
+    <label>Material <select id="material"></select></label>
+    <label>Mesh size (mm) <input id="size" type="number" value="4" step="any" /></label>
+    <label>Force X (N) <input id="fx" type="number" value="0" step="any" /></label>
+    <label>Force Y (N) <input id="fy" type="number" value="0" step="any" /></label>
+    <label>Force Z (N) <input id="fz" type="number" value="-100" step="any" /></label>
+    <label>Pressure on loaded faces (MPa) <input id="pressure" type="number" value="0" step="any" /></label>
+    <label><input id="gravity" type="checkbox" /> Add self-weight (along -Z)</label>
+    <button id="run">Run</button>
+    <button id="faces" type="button">Back to faces</button>
+    <button id="report" type="button" disabled>Download report</button>
+  </form>
+  <section>
+    <pre id="out"></pre>
+    <canvas id="view" width="600" height="450"></canvas>
+    <label>Deformation scale <input id="scale" type="range" min="0" max="100" value="20" /></label>
+    <p>In results, blue is low stress and red is high.</p>
+  </section>
+</main>
+<script src="/viewer.js"></script>
+<script src="/solver.js"></script>
