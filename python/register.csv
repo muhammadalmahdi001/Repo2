@@ -16,4 +16,7 @@ SOL-014,Job queue with cancel and time limit,partial,Windows process stop not te
 SOL-015,Windows start script,partial,Not tested on Windows by Claude
 SOL-016,Assemblies and contact,unbuilt,
 SOL-017,Nonlinear and plasticity,unbuilt,
-SOL-018,Fatigue life,unbuilt,
+SOL-018,Fatigue life for steels,partial,"Command line only, hand-calculation checks"
+SOL-019,Roller and symmetry supports,partial,"Command line only, exact tension check"
+SOL-020,Reaction and equilibrium check,partial,"Command line only, approximate on curved faces"
+SOL-021,Principal and Tresca stresses,partial,Command line only
