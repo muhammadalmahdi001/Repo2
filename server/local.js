@@ -26,7 +26,10 @@ server.removeAllListeners('request');
 server.on('request', async (req, res) => {
   const page = PAGES[req.url];
   const target = API[`${req.method} ${req.url}`];
-  if (!page && !target) return app(req, res);
+  // The web app asks this first. Only this laptop start answers it, so Android and Render get a 404
+  // and the app stays in its browser-only mode.
+  const probe = req.method === 'GET' && req.url === '/api/local';
+  if (!page && !target && !probe) return app(req, res);
   const send = (status, type, body) => {
     res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
     res.end(body);
@@ -36,6 +39,13 @@ server.on('request', async (req, res) => {
     // Refuse other host names, so a web site cannot reach the solver through DNS tricks.
     if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host))
       return fail(403, 'Forbidden');
+    if (probe) {
+      const solver = await fetch(`${SOLVER}/materials`).then(
+        (reply) => reply.ok,
+        () => false
+      );
+      return send(200, 'application/json', JSON.stringify({ laptop: true, solver }));
+    }
     if (page) {
       const file = await readFile(new URL(`./local/${page[0]}`, import.meta.url));
       // Every solver page gets the Cancel button.
