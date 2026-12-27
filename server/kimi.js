@@ -58,8 +58,16 @@ Assistant.prototype.call = async function call(messages, context, options = {}) 
     console.log(`Draw: answered by ${result.model}`);
     return result;
   } catch (error) {
-    console.error(`Draw: Kimi failed (${error.status ?? error.name}): ${error.message.replace('DeepSeek', 'Kimi').slice(0, 160)}`);
+    console.error(`Draw: NVIDIA failed (${error.status ?? error.name}): ${error.message.replace('DeepSeek', 'NVIDIA').slice(0, 160)}`);
     if (options.signal?.aborted || !this.key) this.fail(error);
   }
-  return only({ deepseek: { ...this.deepseek, key: '' } });
+  // Gemini last. Overload (503) is usually brief, so wait and try once more before giving up.
+  const gemini = () => only({ deepseek: { ...this.deepseek, key: '' } });
+  try {
+    return await gemini();
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    await new Promise((done) => setTimeout(done, Number(process.env.GEMINI_RETRY_MS ?? 15_000)));
+    return gemini();
+  }
 };
