@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Auth, HttpError, Limiter } from './auth.js';
 import { Assistant, DEFAULT_MODELS } from './ai.js';
 import { runProgram } from './live.js';
+import { solverPage } from './solverpages.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MIME = {
@@ -30,7 +31,8 @@ export const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "worker-src 'self' blob:",
-  "connect-src 'self'",
+  // 8765 is the optional solver helper on the visitor's own laptop.
+  "connect-src 'self' http://127.0.0.1:8765",
   "font-src 'self' data:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -164,6 +166,11 @@ export async function createApp(options = {}) {
 
   async function serveStatic(req, res, url) {
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed');
+    const page = await solverPage(url.pathname);
+    if (page) {
+      res.writeHead(200, { ...SECURITY, 'content-type': page.type, 'cache-control': 'no-cache' });
+      return res.end(req.method === 'HEAD' ? undefined : page.body);
+    }
     let rel;
     try {
       rel = decodeURIComponent(url.pathname);
