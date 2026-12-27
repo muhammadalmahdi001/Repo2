@@ -1,0 +1,19 @@
+code,feature,status,note
+SOL-001,Static stress on a STEP solid,built,Theory checks in test_solvers.py (Linux)
+SOL-002,Face picking for loads and supports,built,Used by the solver page
+SOL-003,Pressure and self-weight loads,built,Theory checks in test_solvers.py
+SOL-004,Mesh check on a finer mesh,built,Solver page and command line
+SOL-005,Natural frequencies,built,Cantilever check within 2%
+SOL-006,Linear buckling,built,Euler column check within 3%
+SOL-007,Steady heat conduction,built,Bar check within 1%
+SOL-008,Thermal stress from temperature change,built,Free and held bar checks
+SOL-009,Multiple load cases and envelope,partial,Command line only
+SOL-010,VTK and CSV export,partial,Command line only
+SOL-011,Standard parts as STEP,built,Bar plate bracket and tube
+SOL-012,Mesh convergence estimate,built,Command line and design page
+SOL-013,Automatic sizing,built,Bar height check within 3%
+SOL-014,Job queue with cancel and time limit,partial,Windows process stop not tested
+SOL-015,Windows start script,partial,Not tested on Windows by Claude
+SOL-016,Assemblies and contact,unbuilt,
+SOL-017,Nonlinear and plasticity,unbuilt,
+SOL-018,Fatigue life,unbuilt,

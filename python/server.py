@@ -1,9 +1,11 @@
 """Local solver service. Listens on this computer only."""
-import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
-import thermal
-from analysis import analyze
+import json, os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from jobs import Runner
 from materials import MATERIALS
+
+RUNNER = Runner(seconds=int(os.environ.get("JOB_SECONDS", "900")))
+LARGEST_REQUEST = 50 * 1024 * 1024
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -24,12 +26,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/analyze" or self.headers.get("content-type") != "application/json":
             return self.reply(404, {"error": "Not found"})
         try:
-            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-            solver = thermal.run if body.get("type") == "thermal" else analyze
-            self.reply(200, solver(body))
+            length = int(self.headers["content-length"])
+            if not 0 < length <= LARGEST_REQUEST:
+                raise ValueError("The file is too large")
+            body = json.loads(self.rfile.read(length))
+            if body.get("type") == "cancel":
+                return self.reply(200, {"cancelled": RUNNER.cancel()})
+            self.reply(200, RUNNER.run(body))
         except Exception as error:
             self.reply(400, {"error": str(error)})
 
 
 if __name__ == "__main__":
-    HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CADbook design tools</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 1rem auto; padding: 0 1rem; }
+  main { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+  form { flex: 1 1 260px; }
+  section { flex: 2 1 400px; min-width: 0; }
+  label { display: block; margin: 0.5rem 0; }
+  input, select { width: 100%; box-sizing: border-box; padding: 0.35rem; }
+  canvas { width: 100%; border: 1px solid #999; touch-action: none; }
+  pre { white-space: pre-wrap; }
+</style>
+<h1>Design tools</h1>
+<p><a href="/solver">Solver</a> | <a href="/thermal">Heat</a></p>
+<main>
+  <form id="form">
+    <label>Part <select id="part"></select></label>
+    <div id="dims"></div>
+    <button id="make" type="button">Make part</button>
+    <button id="save" type="button" disabled>Download STEP</button>
+    <label>Tool <select id="tool">
+      <option value="converge">Mesh convergence</option>
+      <option value="size">Automatic sizing</option>
+      <option value="expansion">Thermal stress</option>
+    </select></label>
+    <label>Material <select id="material"></select></label>
+    <label>Fixed ends <input id="fix" value="x-min" /></label>
+    <label>Loaded ends <input id="load" value="x-max" /></label>
+    <label>Force X (N) <input id="fx" type="number" value="0" step="any" /></label>
+    <label>Force Y (N) <input id="fy" type="number" value="0" step="any" /></label>
+    <label>Force Z (N) <input id="fz" type="number" value="-100" step="any" /></label>
+    <label>Pressure (MPa, negative pulls) <input id="pressure" type="number" value="0" step="any" /></label>
+    <label>Mesh size (mm, blank is automatic) <input id="size" type="number" step="any" /></label>
+    <label>Sizing: dimension <select id="name"></select></label>
+    <label>Smallest (mm) <input id="low" type="number" value="4" step="any" /></label>
+    <label>Largest (mm) <input id="high" type="number" value="30" step="any" /></label>
+    <label>Safety factor <input id="safety" type="number" value="2" step="any" /></label>
+    <label>Deflection limit (mm, optional) <input id="deflection" type="number" step="any" /></label>
+    <label>Final temperature (deg C) <input id="temperature" type="number" value="70" step="any" /></label>
+    <button id="run">Run</button>
+  </form>
+  <section>
+    <pre id="out">Make a part or load your own STEP file.</pre>
+    <label>Your STEP file <input id="file" type="file" accept=".step,.stp" /></label>
+    <canvas id="view" width="600" height="450"></canvas>
+    <label>Deformation scale <input id="scale" type="range" min="0" max="100" value="20" /></label>
+  </section>
+</main>
+<script src="/viewer.js"></script>
+<script src="/design.js"></script>
