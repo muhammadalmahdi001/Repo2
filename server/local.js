@@ -15,6 +15,7 @@ const PAGES = {
   '/thermal.js': ['thermal.js', js],
   '/design': ['design.html', html],
   '/design.js': ['design.js', js],
+  '/cancel.js': ['cancel.js', js],
 };
 const API = { 'GET /api/solver/materials': '/materials', 'POST /api/solver/analyze': '/analyze' };
 
@@ -35,8 +36,12 @@ server.on('request', async (req, res) => {
     // Refuse other host names, so a web site cannot reach the solver through DNS tricks.
     if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host))
       return fail(403, 'Forbidden');
-    if (page)
-      return send(200, page[1], await readFile(new URL(`./local/${page[0]}`, import.meta.url)));
+    if (page) {
+      const file = await readFile(new URL(`./local/${page[0]}`, import.meta.url));
+      // Every solver page gets the Cancel button.
+      const extra = page[1] === html ? '<script src="/cancel.js"></script>\n' : '';
+      return send(200, page[1], Buffer.concat([file, Buffer.from(extra)]));
+    }
     let body;
     if (req.method === 'POST') {
       if (req.headers['content-type'] !== 'application/json') return fail(415, 'Send JSON');
