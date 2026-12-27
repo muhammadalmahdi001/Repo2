@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CADbook strength check</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 1rem auto; padding: 0 1rem 4rem; }
+  main { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+  form { flex: 1 1 260px; }
+  section { flex: 2 1 400px; min-width: 0; }
+  label { display: block; margin: 0.5rem 0; }
+  input, select { width: 100%; box-sizing: border-box; padding: 0.35rem; }
+  input[type='checkbox'] { width: auto; }
+  fieldset { margin: 0.75rem 0; }
+  .axes label { display: inline-block; margin-right: 1rem; }
+  canvas { width: 100%; border: 1px solid #999; touch-action: none; }
+  pre { white-space: pre-wrap; }
+</style>
+<h1>Strength and fatigue check</h1>
+<p><a href="/solver">Solver</a> | <a href="/design">Design tools</a> | <a href="/thermal">Heat</a></p>
+<main>
+  <form id="form">
+    <label>STEP file <input id="file" type="file" accept=".step,.stp" /></label>
+    <label>Clicking a face sets
+      <select id="role">
+        <option value="support">a support</option>
+        <option value="load">a force or pressure</option>
+        <option value="torque">a torque</option>
+      </select>
+    </label>
+    <fieldset class="axes">
+      <legend>Directions held by the next support</legend>
+      <label><input id="hx" type="checkbox" checked /> X</label>
+      <label><input id="hy" type="checkbox" checked /> Y</label>
+      <label><input id="hz" type="checkbox" checked /> Z</label>
+    </fieldset>
+    <label>Material <select id="material"></select></label>
+    <label>Mesh size (mm) <input id="size" type="number" step="any" min="0" /></label>
+    <label>Force X (N) <input id="fx" type="number" value="0" step="any" /></label>
+    <label>Force Y (N) <input id="fy" type="number" value="0" step="any" /></label>
+    <label>Force Z (N) <input id="fz" type="number" value="0" step="any" /></label>
+    <label>Pressure (MPa) <input id="pressure" type="number" value="0" step="any" /></label>
+    <label>Torque (N mm) <input id="torque" type="number" value="0" step="any" /></label>
+    <label>Torque axis
+      <select id="axis"><option>x</option><option>y</option><option>z</option></select>
+    </label>
+    <label><input id="gravity" type="checkbox" /> Self-weight along -Z</label>
+    <fieldset>
+      <legend>Fatigue (steels only)</legend>
+      <label><input id="tired" type="checkbox" /> Check fatigue</label>
+      <label>Load ratio R (-1 reversed, 0 on and off) <input id="ratio" type="number" value="-1" step="any" /></label>
+      <label>Surface
+        <select id="surface">
+          <option>machined</option><option>ground</option><option>hot-rolled</option><option>forged</option>
+        </select>
+      </label>
+    </fieldset>
+    <label>Probe points, one "x y z" per line <textarea id="probes" rows="3"></textarea></label>
+    <button id="run">Run</button>
+    <button id="clear" type="button">Clear faces</button>
+  </form>
+  <section>
+    <pre id="out">Choose a STEP file. Blue is a support, red a load, orange a torque.</pre>
+    <canvas id="view" width="600" height="450"></canvas>
+    <label>Deformation scale <input id="scale" type="range" min="0" max="100" value="20" /></label>
+    <button id="faces" type="button">Show faces again</button>
+    <button id="download" type="button" disabled>Download result (JSON)</button>
+  </section>
+</main>
+<script src="/viewer.js"></script>
+<script src="/strength.js"></script>

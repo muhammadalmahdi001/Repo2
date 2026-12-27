@@ -16,4 +16,9 @@ SOL-014,Job queue with cancel and time limit,partial,Windows process stop not te
 SOL-015,Windows start script,partial,Not tested on Windows by Claude
 SOL-016,Assemblies and contact,unbuilt,
 SOL-017,Nonlinear and plasticity,unbuilt,
-SOL-018,Fatigue life,unbuilt,
+SOL-018,Fatigue life for steels,built,"Strength page and command line, hand-calculation checks"
+SOL-019,Roller and symmetry supports,built,"Strength page and command line, exact tension check"
+SOL-020,Reaction and equilibrium check,built,Approximate on curved faces
+SOL-021,Principal and Tresca stresses,built,Surface values extrapolated from integration points
+SOL-022,Torque on a face,built,Tube torsion within 5% of theory
+SOL-023,Stress probes,built,Nearest surface mesh point

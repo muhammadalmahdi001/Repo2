@@ -1,7 +1,7 @@
 """Stress from a uniform temperature change. Units: mm, N, MPa, deg C."""
 import math, os, statistics, tempfile
 import geometry
-from analysis import fields, run_ccx, surface
+from analysis import fields, run_ccx, stressed
 from materials import MATERIALS
 from solve import deck
 
@@ -42,9 +42,8 @@ def run(req):
             f.write(req["step"])
         nodes, tets, fixed, _ = geometry.mesh(step, size, fix, fix)
         text = thermal_deck(nodes, tets, fixed, material, ALPHA[key], temperature)
-        disp, stress = fields(run_ccx(text, folder))
-    skin = surface(nodes, tets, disp, stress)
-    peak = max(max(v) for v in stress.values())
+        disp, tensors = fields(run_ccx(text, folder))
+    skin, peak = stressed(nodes, tets, disp, tensors)
     return {
         "nodes": len(nodes),
         "elements": len(tets),

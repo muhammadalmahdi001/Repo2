@@ -4,6 +4,7 @@ import geometry
 import loads
 from materials import MATERIALS
 from solve import deck
+from stress import nodal, von_mises
 
 FACES = ((0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3))
 
@@ -43,7 +44,8 @@ def frequencies(dat):
 
 
 def fields(dat):
-    mode, disp, stress = None, {}, {}
+    """Displacements by node and stress tensors by element."""
+    mode, disp, tensors = None, {}, {}
     for line in dat.splitlines():
         low, f = line.lower(), line.split()
         if "displacements" in low:
@@ -53,10 +55,8 @@ def fields(dat):
         elif mode == "u" and len(f) == 4:
             disp[int(f[0])] = [float(v) for v in f[1:]]
         elif mode == "s" and len(f) >= 8:
-            x, y, z, xy, xz, yz = map(float, f[2:8])
-            vm = math.sqrt(0.5 * ((x - y) ** 2 + (y - z) ** 2 + (z - x) ** 2) + 3 * (xy**2 + xz**2 + yz**2))
-            stress.setdefault(int(f[0]), []).append(vm)
-    return disp, stress
+            tensors.setdefault(int(f[0]), []).append([float(v) for v in f[2:8]])
+    return disp, tensors
 
 
 def surface(nodes, tets, disp, stress):
@@ -81,6 +81,21 @@ def surface(nodes, tets, disp, stress):
                 out["stress"].append(sum(at_node[n]) / len(at_node[n]))
         out["triangles"].append([index[n] for n in tri])
     return out
+
+
+def stressed(nodes, tets, disp, tensors):
+    """Result surface and peak von Mises stress, with stresses carried out to the corner nodes.
+
+    Integration points sit inside the elements, so their values alone read low on a surface.
+    The peak is the larger of the two. At sharp or clamped edges it keeps rising with a finer mesh.
+    """
+    sampled = {n: [von_mises(t) for t in values] for n, values in tensors.items()}
+    corners = {n: von_mises(t) for n, t in nodal(tets, tensors).items()}
+    skin = surface(nodes, tets, disp, sampled)
+    at_point = {tuple(nodes[n]): value for n, value in corners.items()}
+    skin["stress"] = [at_point[tuple(p)] for p in skin["points"]]
+    peak = max(max(corners.values()), max(max(v) for v in sampled.values()))
+    return skin, peak
 
 
 def mesh_check(req):
@@ -132,12 +147,12 @@ def analyze(req):
     out = {"nodes": len(nodes), "elements": len(tets), "massKg": mass, "material": material["name"]}
     if modal:
         return {**out, "frequencies": frequencies(dat)}
-    disp, stress = fields(dat)
-    peak = max(max(v) for v in stress.values())
+    disp, tensors = fields(dat)
+    skin, peak = stressed(nodes, tets, disp, tensors)
     return {
         **out,
         "maxDisplacement": max(math.hypot(*u) for u in disp.values()),
         "maxVonMises": peak,
         "safetyFactor": material["yield"] / peak if peak else None,
-        "surface": surface(nodes, tets, disp, stress),
+        "surface": skin,
     }

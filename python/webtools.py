@@ -1,5 +1,6 @@
 """Browser requests for the design page: faces are chosen by position, such as x-min."""
 import expansion
+import strength
 import study
 from analysis import analyze
 from parts import PARTS
@@ -65,4 +66,8 @@ def expand(req):
     return expansion.run({**request, "temperature": number(req, "temperature")})
 
 
-HANDLERS = {"make": make, "converge": converge, "size": size, "expansion": expand}
+def strength_check(req):
+    return strength.run(req["step"], req.get("spec") or {})
+
+
+HANDLERS = {"strength": strength_check, "make": make, "converge": converge, "size": size, "expansion": expand}
