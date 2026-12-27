@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Set up the CADbook laptop solver</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  textarea { width: 100%; box-sizing: border-box; font-family: monospace; padding: 0.5rem; }
+</style>
+<h1>Set up the laptop solver</h1>
+<p>For Windows 10 or 11, with Chrome or Edge. You only do this once.</p>
+<ol>
+  <li>Press the <b>Windows key</b>, type <b>cmd</b> and press <b>Enter</b>.</li>
+  <li>Copy the whole line below, right-click in the black window to paste it, and press <b>Enter</b>.</li>
+  <li>Wait until it says <b>Done</b>. If Windows asks a question, read it and allow it only if it names Python.</li>
+  <li>When CADbook reopens, click <b>Allow</b> if the browser asks.</li>
+</ol>
+<textarea rows="3" readonly onclick="this.select()">powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/muhammadalmahdi001/Repo2/main/install.ps1 | iex"</textarea>
+<p>This installs Python, the Gmsh mesher and the CalculiX solver for your account, and starts a small helper each time you sign in. The helper only answers this website.</p>
+<p><a href="/">Back to CADbook</a></p>
