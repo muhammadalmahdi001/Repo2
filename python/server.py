@@ -1,6 +1,7 @@
 """Local solver service. Listens on this computer only."""
 import json, os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import progress
 from jobs import Runner
 from materials import MATERIALS
 
@@ -43,20 +44,56 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return self.reply(403, {"error": "Forbidden"})
+        if self.path == "/health":
+            return self.reply(200, {"ok": True, **progress.environment()})
         if self.path != "/materials":
             return self.reply(404, {"error": "Not found"})
         self.reply(200, MATERIALS)
 
+    def stream(self, body):
+        """Answer with one JSON object per line: event lines while it runs, then done or error."""
+        self.send_response(200)
+        self.send_header("content-type", "application/x-ndjson")
+        self.send_header("cache-control", "no-store")
+        self.cors()
+        self.end_headers()
+
+        def write(kind, data):
+            self.wfile.write((json.dumps({"type": kind, "data": data}) + "\n").encode())
+            self.wfile.flush()
+
+        def relay(event):
+            try:
+                write("event", event)
+            except OSError:
+                RUNNER.cancel()  # the browser went away: stop spending the computer's time
+                raise
+
+        try:
+            write("done", RUNNER.run(body, on_event=relay))
+        except OSError:
+            RUNNER.cancel()
+        except Exception as error:
+            try:
+                write("error", str(error))
+            except OSError:
+                pass
+
     def do_POST(self):
         if not self.allowed():
             return self.reply(403, {"error": "Forbidden"})
-        if self.path != "/analyze" or self.headers.get("content-type") != "application/json":
+        if self.path not in ("/analyze", "/analyze/stream") or self.headers.get("content-type") != "application/json":
             return self.reply(404, {"error": "Not found"})
         try:
             length = int(self.headers["content-length"])
             if not 0 < length <= LARGEST_REQUEST:
                 raise ValueError("The file is too large")
             body = json.loads(self.rfile.read(length))
+        except Exception as error:
+            return self.reply(400, {"error": str(error)})
+        if self.path == "/analyze/stream":
+            return self.stream(body)
+        try:
             if body.get("type") == "cancel":
                 return self.reply(200, {"cancelled": RUNNER.cancel()})
             self.reply(200, RUNNER.run(body))
