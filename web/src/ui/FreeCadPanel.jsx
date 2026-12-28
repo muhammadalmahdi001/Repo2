@@ -34,7 +34,9 @@ export default function FreeCadPanel() {
     setThinking('');
     setView(null);
     setMade(null);
-    const plan = { title: 'Drawing', steps: [], parts: {}, notes: [] };
+    const plan = { title: 'Drawing', steps: [], parts: {}, notes: [], thinking: '', request: ask };
+    const last = previous.current;
+    if (last?.unfinished) Object.assign(plan, { thinking: last.thinking, request: last.request });
     let id = null;
     let shot = 0;
     let watching = true;
@@ -69,7 +71,10 @@ export default function FreeCadPanel() {
       let message = '';
       let finished = false;
       await planStream({ request: ask, previous: previous.current }, stop.signal, async (event) => {
-        if (event.type === 'thinking') setThinking((t) => (t + event.text).slice(-20000));
+        if (event.type === 'thinking') {
+          plan.thinking = (plan.thinking + event.text).slice(-12000);
+          setThinking((t) => (t + event.text).slice(-20000));
+        }
         else if (event.type === 'writing') setStatus((s) => (id ? s : 'The AI is writing the first part…'));
         else if (event.type === 'note') say(event.text);
         else if (event.type === 'title') {
@@ -95,10 +100,12 @@ export default function FreeCadPanel() {
       if (failed) throw failed;
       if (stop.signal.aborted) throw new Error('Stopped.');
       const { result } = await laptopApi(`files/${id}.json`);
-      previous.current = plan;
+      previous.current = { ...plan, unfinished: Boolean(warning) };
       setMade(result);
       setStatus(`${message} ${result.warning ?? ''}`);
     } catch (error) {
+      // Keep the thinking and drawn parts, so pressing Draw again carries on from here.
+      if (plan.steps.length || plan.thinking) previous.current = { ...plan, unfinished: true };
       setStatus(stop.signal.aborted ? (failed?.message ?? 'Stopped.') : error.message);
       if (id) await laptopApi('jobs', undefined, 'DELETE').catch(() => {});
     }

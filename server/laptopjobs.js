@@ -110,7 +110,7 @@ export function laptopJobs({ env, dir, auth, readJson, sendJson }) {
       }
     }
     if (route === 'POST /plan') {
-      const body = await readJson(req, 200_000);
+      const body = await readJson(req, 2_000_000);
       // One JSON object per line, sent as the AI thinks.
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
       const stop = new AbortController();

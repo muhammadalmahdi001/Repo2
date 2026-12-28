@@ -48,3 +48,27 @@ test('the reason inside a 200 answer is reported, not the number 200', async () 
   const fetcher = async () => sse({ error: { message: 'Provider overloaded' } });
   await assert.rejects(streamPlan({ request: 'x' }, () => {}, env, fetcher), /Provider overloaded/);
 });
+
+test('a model that stops mid drawing hands its thinking and parts to the next', async () => {
+  const users = [];
+  const events = [];
+  const fetcher = async (url, init) => {
+    users.push(JSON.parse(init.body).messages[1].content);
+    return users.length === 1
+      ? sse(delta({ reasoning: 'base then pin' }), delta({ content: JSON.stringify({ part: 'Base', steps: [box] }) + '{"part":"Pi' }))
+      : sse(delta({ content: [{ part: 'Base', steps: [box] }, { part: 'Pin', steps: [box] }, { done: true }].map((v) => JSON.stringify(v)).join('') }));
+  };
+  await streamPlan({ request: 'a jig' }, (e) => events.push(e), env, fetcher);
+  assert.match(users[1], /base then pin/);
+  assert.match(users[1], /ALREADY DRAWN[\s\S]*"Base"/);
+  assert.deepEqual(events.filter((e) => e.type === 'part').map((e) => e.name), ['Base', 'Pin']);
+  assert.equal(events.at(-1).warning, '');
+});
+
+test('pressing Draw again continues an unfinished drawing', async () => {
+  const events = [];
+  const fetcher = async () => sse(delta({ content: '{"done":true}' }));
+  const previous = { unfinished: true, request: 'a jig', thinking: 't', steps: [{ ...box, part: 'Base' }], parts: {} };
+  await streamPlan({ request: 'continue', previous }, (e) => events.push(e), env, fetcher);
+  assert.equal(events.find((e) => e.type === 'part').name, 'Base');
+});
