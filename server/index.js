@@ -1,5 +1,6 @@
 // CADbook host: serves the built web app and handles login. It never runs CAD or solvers;
 // those run in each visitor's browser (see web/src/compute).
+import './env.js';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
@@ -85,10 +86,12 @@ export async function createApp(options = {}) {
     maxUsers: Number(env.MAX_USERS) || 500,
   }).init();
   const failures = new Limiter(10, 10 * 60000);
-  // AutoDraw assistant (Gemini). The key stays on the server; limits protect the free quota.
+  // AutoDraw assistant. Keys stay on the server; limits protect the free quotas.
   const assistant = new Assistant({
     key: env.GEMINI_API_KEY,
     deepseek: { key: env.DEEPSEEK_API_KEY, base: env.DEEPSEEK_BASE_URL, model: env.DEEPSEEK_MODEL },
+    groq: { key: env.GROQ_API_KEY, base: env.GROQ_BASE_URL, models: env.GROQ_MODELS || env.GROQ_MODEL },
+    nvidia: { key: env.NVIDIA_API_KEY, base: env.NVIDIA_BASE_URL, model: env.NVIDIA_MODEL },
     models: env.GEMINI_MODELS || env.GEMINI_MODEL || DEFAULT_MODELS,
     fetcher: options.aiFetcher ?? fetch,
     perUser: { max: Number(env.AI_USER_RPM) || 6, windowMs: 60_000 },
@@ -120,7 +123,7 @@ export async function createApp(options = {}) {
     if (route === 'POST /api/ai/autodraw') {
       const p = auth.authenticate(req);
       const body = await readJson(req, 100_000_000);
-      return sendJson(res, 200, await assistant.autodraw({ userId: p.sub, messages: body.messages, script: body.script, error: body.error, documents: body.documents }));
+      return sendJson(res, 200, await assistant.autodraw({ userId: p.sub, messages: body.messages, script: body.script, error: body.error, documents: body.documents, thoughts: body.thoughts }));
     }
     if (route === 'POST /api/run') {
       const p = auth.authenticate(req);
@@ -136,7 +139,7 @@ export async function createApp(options = {}) {
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
       const emit = (type, data) => res.writableEnded || res.write(`${JSON.stringify({ type, data })}\n`);
       try {
-        emit('done', await assistant.autodraw({ userId: p.sub, messages: b.messages, script: b.script, error: b.error, documents: b.documents, partial: b.partial, onDelta: emit, signal: stop.signal }));
+        emit('done', await assistant.autodraw({ userId: p.sub, messages: b.messages, script: b.script, error: b.error, documents: b.documents, partial: b.partial, thoughts: b.thoughts, onDelta: emit, signal: stop.signal }));
       } catch (error) {
         emit('error', error.status ? error.message : 'The request failed');
       }
