@@ -1,5 +1,5 @@
-// Builds one AutoDraw program. Run by python/draw.py inside Deno with no network, write, run or
-// environment permission, because the program is untrusted AI output.
+// Builds one AutoDraw program, or runs one "//solve" program. Run by python/draw.py inside Deno with no
+// network, write, run or environment permission, because the program is untrusted AI output.
 import opencascade from 'replicad-opencascadejs';
 import { initKernel } from '../web/src/kernel/kernel.js';
 import { AutoSession } from '../web/src/kernel/autosession.js';
@@ -9,6 +9,11 @@ const say = console.log.bind(console);
 console.log = console.info = console.warn = () => {}; // only our own lines go to stdout
 
 const { script } = JSON.parse(await new Response(Deno.stdin.readable).text());
+if (script.startsWith('//solve')) {
+  const answer = await new Function(`"use strict";\n${script}`)();
+  say(JSON.stringify({ title: 'Solution', answer }));
+  Deno.exit(0);
+}
 const wasm = new URL(import.meta.resolve('replicad-opencascadejs/wasm'));
 await initKernel(opencascade, { wasmBinary: await Deno.readFile(wasm) });
 const session = new AutoSession();

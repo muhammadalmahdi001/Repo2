@@ -1,7 +1,9 @@
 """Browser requests for the design page: faces are chosen by position, such as x-min."""
+import buckling
 import expansion
 import strength
 import study
+import thermal
 from analysis import analyze
 from parts import PARTS
 
@@ -39,9 +41,18 @@ def make(req):
 
 
 def converge(req):
+    """Static by default. "analysis" may also be modal, buckling or thermal."""
     mesh = number(req, "size", 0.0) or None
+    kind = req.get("analysis", "static")
+    material = req.get("material", "s235")
+    if kind in ("modal", "thermal"):
+        load = req["fix"] if kind == "modal" else req["load"]
+        request = study.request_for(req["step"], req["fix"], load, mesh, material=material)
+        if kind == "modal":
+            return analyze({**request, "type": "modal", "load": []})
+        return thermal.run({**request, "value": number(req, "hot"), "cold": number(req, "cold", 20.0)})
     request = study.request_for(req["step"], req["fix"], req["load"], mesh, **loading(req))
-    return study.converge(request)
+    return buckling.run(request) if kind == "buckling" else study.converge(request)
 
 
 def size(req):

@@ -1,36 +1,5 @@
 <!doctype html>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>CADbook laptop control</title>
-<style>
-  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 1rem auto; padding: 0 1rem; }
-  input, select, textarea, button { font: inherit; padding: 0.3rem; margin: 0.2rem 0; }
-  textarea, canvas { width: 100%; box-sizing: border-box; }
-  canvas { border: 1px solid #999; touch-action: none; }
-  pre { white-space: pre-wrap; }
-</style>
-<p><a href="/">Back to CADbook</a></p>
-<h1>Laptop control</h1>
-<p id="status">Checking…</p>
-<details><summary>Set up this account’s laptop (once)</summary>
-  <p>Press the Windows key, type cmd, press Enter, paste this line and press Enter. Keep it private: it links a laptop to your account.</p>
-  <button id="pair">Show my command</button><textarea id="command" rows="4" readonly></textarea>
-</details>
-<h2>Draw anything</h2>
-<textarea id="ask" rows="2" placeholder="Describe what to draw, with sizes in mm"></textarea>
-<button id="draw">Draw on laptop</button>
-<img id="sheet" alt="Drawing" style="width: 100%; background: #fff" hidden />
-<h2>Make a part</h2>
-<select id="part"><option>bar</option><option>plate</option><option>bracket</option><option>tube</option></select>
-<span id="dims"></span> <button id="make">Make on laptop</button>
-<h2>Test strength (fixed at x-min, loaded at x-max)</h2>
-<p>Uses the part shown, or your STEP file: <input id="file" type="file" accept=".step,.stp" /></p>
-<select id="material"><option value="s235">Steel S235</option></select>
-Force Z (N) <input id="fz" type="number" value="-100" /> <button id="run">Run on laptop</button>
-<pre id="out"></pre>
-<canvas id="view" width="700" height="450"></canvas>
-<input id="scale" type="range" min="0" max="100" value="20" aria-label="Deformation scale" />
-<h2>Files</h2>
-<ul id="files"></ul>
-<script src="/viewer.js"></script>
-<script src="/laptop.js"></script>
+<meta http-equiv="refresh" content="0; url=/#/laptop" />
+<title>CADbook laptop</title>
+<a href="/#/laptop">Open the laptop page</a>
