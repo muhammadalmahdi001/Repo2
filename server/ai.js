@@ -2,15 +2,17 @@
 // The model writes a CAD program (JavaScript for the replicad library). The program is NOT run on the
 // server: it only gets a syntax check here, then the visitor's browser runs it in OpenCASCADE and reports
 // back any error so the model can fix it. The server therefore does no CAD work and stays light.
-import { chat } from '../src/ai.js';
+import { createHash } from 'node:crypto';
 import { EXAMPLES, SNIPPETS } from '../src/cadexamples.js';
 import { LIMITS, compile } from '../web/src/kernel/script.js';
 import { HttpError, Limiter } from './auth.js';
-import { deepseekStream } from './live.js';
 import { DIRECT, MAX_MESSAGE, condense } from './big.js';
+import { STAGED, newTrail, runChain } from './chain.js';
 
 export const DEFAULT_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash-lite'];
-export const DOC_LIMITS = { files: 5, perFile: 24000, total: 60000 };
+export const DOC_LIMITS = { files: 5, perFile: 100_000, total: 160_000 };
+// Characters of earlier user messages sent with each request (the newest message is never cut).
+export const TURN_BUDGET = 240_000;
 
 const SHOWN_EXAMPLES = ['plate', 'shaft', 'rotor', 'assembly'];
 
@@ -67,7 +69,6 @@ function extractJson(text) {
 }
 
 const clip = (text, max) => String(text ?? '').slice(0, max);
-const RETRY_NEXT_MODEL = new Set([404, 429, 500, 503, 504]);
 
 export function cleanDocuments(documents) {
   if (documents === undefined || documents === null) return [];
@@ -89,10 +90,47 @@ export function cleanDocuments(documents) {
   return out;
 }
 
+// Picks the messages sent to the model. Nothing a person typed is shortened to 4000 characters any
+// more: each earlier user message keeps as much as TURN_BUDGET allows (newest first), the first user
+// message (the specification) is always included, and only the AI's own replies are cut short.
+export function fitTurns(messages) {
+  const all = messages
+    .map((m) => ({
+      role: m?.role === 'assistant' ? 'assistant' : 'user',
+      content: String(m?.content ?? '').trim(),
+    }))
+    .filter((m) => m.content);
+  const first = all.findIndex((m) => m.role === 'user');
+  const keep = new Set([...all.keys()].slice(-10));
+  if (first >= 0) keep.add(first);
+  let room = TURN_BUDGET;
+  const out = [];
+  for (let i = all.length - 1; i >= 0; i--) {
+    if (!keep.has(i)) continue;
+    const m = all[i];
+    let content = m.content;
+    if (i === all.length - 1) {
+      if (content.length > MAX_MESSAGE)
+        throw new HttpError(413, 'The message is over 12 million characters');
+    } else if (m.role === 'assistant') content = clip(content, 4000);
+    else {
+      content = clip(
+        content,
+        Math.max(2000, Math.min(room, i === first ? DIRECT : DIRECT / 2)),
+      );
+      room -= content.length;
+    }
+    out.unshift({ role: m.role, content });
+  }
+  return out;
+}
+
 export class Assistant {
   constructor({
     key,
     deepseek = {},
+    groq = {},
+    nvidia = {},
     models = DEFAULT_MODELS,
     fetcher = fetch,
     perUser = { max: 6, windowMs: 60_000 },
@@ -108,68 +146,80 @@ export class Assistant {
       base: (deepseek.base || 'https://api.sandbase.ai/v1').replace(/\/$/, ''),
       model: deepseek.model || 'deepseek/deepseek-v4.1-flash',
     };
+    this.groq = {
+      key: String(groq.key ?? '').trim(),
+      base: (groq.base || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
+      models: String(groq.models || 'openai/gpt-oss-120b,openai/gpt-oss-20b')
+        .split(',')
+        .map((m) => m.trim())
+        .filter(Boolean),
+    };
+    this.nvidia = {
+      key: String(nvidia.key ?? '').trim(),
+      base: (nvidia.base || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, ''),
+      model: nvidia.model || 'moonshotai/kimi-k3.1-pro',
+    };
+    this.digests = new Map();
     this.perUser = new Limiter(perUser.max, perUser.windowMs);
     this.overall = new Limiter(overall.max, overall.windowMs);
   }
 
   get enabled() {
-    return Boolean(this.key || this.deepseek.key);
+    return Boolean(this.key || this.deepseek.key || this.groq.key || this.nvidia.key);
+  }
+
+  // The first OpenAI-style provider that has a key: it reads very long messages in parts (see big.js).
+  reader() {
+    if (this.deepseek.key) return this.deepseek;
+    if (this.groq.key)
+      return { key: this.groq.key, base: this.groq.base, model: 'openai/gpt-oss-20b' };
+    if (this.nvidia.key) return this.nvidia;
+    return { key: '' };
+  }
+
+  // A message over DIRECT characters is read in parts once and the result remembered.
+  async brief(text, options) {
+    if (text.length <= DIRECT) return text;
+    const id = createHash('sha1').update(text).digest('hex');
+    if (!this.digests.has(id)) {
+      this.digests.set(
+        id,
+        await condense(text, { deepseek: this.reader(), fetcher: this.fetcher, ...options }),
+      );
+      if (this.digests.size > 20) this.digests.delete(this.digests.keys().next().value);
+    }
+    return this.digests.get(id);
   }
 
   info() {
     return {
       enabled: this.enabled,
-      provider: this.deepseek.key ? 'deepseek' : 'gemini',
-      model: this.deepseek.key ? this.deepseek.model : this.models[0],
+      provider: this.deepseek.key
+        ? 'deepseek'
+        : this.groq.key
+          ? 'groq'
+          : this.nvidia.key
+            ? 'nvidia'
+            : 'gemini',
+      model: this.deepseek.key
+        ? this.deepseek.model
+        : this.groq.key
+          ? this.groq.models[0]
+          : this.nvidia.key
+            ? this.nvidia.model
+            : this.models[0],
       docLimits: DOC_LIMITS,
       scriptLimit: LIMITS.maxCodeChars,
     };
   }
 
-  async call(messages, context, { onDelta, signal } = {}) {
-    let last = null;
-    if (this.deepseek.key) {
-      try {
-        const system = `${AUTODRAW_PROMPT}\n\n${context}`;
-        const reply = await deepseekStream(
-          this.deepseek,
-          { system, messages, onDelta, signal },
-          this.fetcher,
-        );
-        return { reply, model: this.deepseek.model };
-      } catch (error) {
-        console.error(
-          `Draw: DeepSeek failed (${error.status ?? error.name}): ${clip(error.message, 160)}`,
-        );
-        last = error;
-        if (signal?.aborted || !this.key) this.fail(error);
-      }
-    }
-    for (const model of this.key ? this.models : []) {
-      try {
-        const { reply } = await chat(
-          {
-            provider: 'gemini',
-            key: this.key,
-            model,
-            messages,
-            context,
-            system: AUTODRAW_PROMPT,
-            json: true,
-            temperature: 0.25,
-          },
-          this.fetcher,
-        );
-        return { reply, model };
-      } catch (error) {
-        console.error(
-          `AutoDraw: Gemini ${model} failed (${error.status ?? error.name}): ${clip(error.message, 160)}`,
-        );
-        last = error;
-        if (!(RETRY_NEXT_MODEL.has(error.status) || error.name === 'TimeoutError')) break;
-      }
-    }
-    this.fail(last);
+  call(messages, context, { onDelta, signal, trail } = {}) {
+    return runChain(this, messages, context, {
+      system: `${AUTODRAW_PROMPT}${STAGED}`,
+      onDelta,
+      signal,
+      trail,
+    });
   }
 
   fail(last) {
@@ -191,26 +241,27 @@ export class Assistant {
 
   // messages: [{role, content}], script: the program on screen (or null), error: what happened when the
   // browser ran the last program (or null), documents: [{name, text}] extracted in the browser.
-  async autodraw({ userId, messages, script, error, documents, partial, onDelta, signal }) {
+  async autodraw({
+    userId,
+    messages,
+    script,
+    error,
+    documents,
+    partial,
+    thoughts,
+    onDelta,
+    signal,
+  }) {
     if (!this.enabled)
       throw new HttpError(
         503,
-        'The AI assistant is not set up on this server (DEEPSEEK_API_KEY or GEMINI_API_KEY is missing).',
+        'The AI assistant is not set up on this server (DEEPSEEK_API_KEY, GROQ_API_KEY or GEMINI_API_KEY is missing).',
       );
     if (!Array.isArray(messages) || !messages.length)
       throw new HttpError(400, 'Write a message first');
-    const turns = messages
-      .slice(-8)
-      .map((m, i, all) => ({
-        role: m?.role === 'assistant' ? 'assistant' : 'user',
-        content: clip(m?.content, i === all.length - 1 ? MAX_MESSAGE + 1 : 4000).trim(),
-      }))
-      .filter((m) => m.content);
+    const turns = fitTurns(messages);
     if (!turns.length || turns[turns.length - 1].role !== 'user')
       throw new HttpError(400, 'The last message must be from the user');
-    const latest = turns[turns.length - 1];
-    if (latest.content.length > MAX_MESSAGE)
-      throw new HttpError(413, 'The message is over 12 million characters');
     if (Math.max(script?.length ?? 0, partial?.length ?? 0) > DIRECT)
       throw new HttpError(
         413,
@@ -238,14 +289,13 @@ export class Assistant {
         `You were interrupted while writing this program. Apply the user's correction and continue:\n${partial}`,
       );
     const context = parts.join('\n\n');
-    latest.content = await condense(latest.content, {
-      deepseek: this.deepseek,
-      fetcher: this.fetcher,
-      onDelta,
-      signal,
-    });
-
-    let { reply, model } = await this.call(turns, context, { onDelta, signal });
+    // Long messages are read in parts, so the AI sees all of them. Each earlier message keeps its own
+    // share of TURN_BUDGET; the first message (usually the full specification) is always kept.
+    for (const turn of turns)
+      if (turn.role === 'user' && turn.content.length > DIRECT)
+        turn.content = await this.brief(turn.content, { onDelta, signal });
+    const trail = newTrail(thoughts);
+    let { reply, model } = await this.call(turns, context, { onDelta, signal, trail });
     let parsed = extractJson(reply);
     for (let attempt = 0; attempt < 2; attempt++) {
       if (
@@ -282,7 +332,7 @@ export class Assistant {
           },
         ],
         context,
-        { onDelta, signal },
+        { onDelta, signal, trail },
       ));
       parsed = extractJson(reply);
     }
