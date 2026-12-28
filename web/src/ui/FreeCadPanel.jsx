@@ -6,6 +6,7 @@ const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 export default function FreeCadPanel() {
   const [ask, setAsk] = useState('');
+  const [author, setAuthor] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState(null);
@@ -17,7 +18,7 @@ export default function FreeCadPanel() {
       if (!(await laptopApi('status')).online) throw new Error('Your laptop is not connected.');
       setStatus('The AI is planning…');
       const plan = await laptopApi('plan', { request: ask, previous: previous.current });
-      const { id } = await laptopApi('jobs', { type: 'freecad', title: plan.title, steps: plan.steps });
+      const { id } = await laptopApi('jobs', { type: 'freecad', title: plan.title, author, steps: plan.steps });
       for (;;) {
         await new Promise((done) => setTimeout(done, 1500));
         const { job } = await laptopApi('status');
@@ -40,6 +41,7 @@ export default function FreeCadPanel() {
     <details className="note">
       <summary>Draw in FreeCAD on your laptop</summary>
       <textarea rows={2} style={{ width: '100%' }} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="What to draw or change, with sizes in mm" />
+      <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Name for the title block" />{' '}
       <button className="small" disabled={busy || !ask.trim()} onClick={draw}>Draw in FreeCAD</button>{' '}
       {previous.current && <button className="small" disabled={busy} onClick={() => { previous.current = null; setMade(null); setStatus(''); }}>New design</button>}{' '}
       {made && (

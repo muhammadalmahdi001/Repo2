@@ -172,7 +172,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
         };
       const kernel = makeKernel();
       try {
-        setStatus('Building the model in your browser');
+        setStatus('Building the model');
         const result = await kernel.call('runScript', [code], { label: 'Building the model' });
         await show(kernel, result);
         setDesign(result);

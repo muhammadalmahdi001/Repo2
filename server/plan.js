@@ -4,6 +4,11 @@ const PROMPT = `You plan 3D mechanical parts for FreeCAD. Reply with JSON only:
 Each step is one of
 {"part":"name","op":"add"|"cut","shape":"box","at":[x,y,z],"size":[dx,dy,dz]}
 {"part":"name","op":"add"|"cut","shape":"cylinder","at":[x,y,z],"d":diameter,"h":length,"axis":"x"|"y"|"z"}
+{"part":"name","op":"add"|"cut","shape":"cone","at":[x,y,z],"d":start diameter,"d2":end diameter,"h":length,"axis":"z"}
+{"part":"name","op":"add"|"cut","shape":"prism","at":[x,y,z],"points":[[x,y],...],"h":height}  (any outline, for angles and slopes)
+{"part":"name","op":"add"|"cut","shape":"revolve","at":[x,y,z],"points":[[radius,z],...]}  (turned or curved profile about Z; approximate curves with many points)
+{"part":"name","op":"add"|"cut","shape":"thread","at":[x,y,z],"d":major diameter,"pitch":p,"h":length,"axis":"z"}  (cut it into a hole for an internal thread)
+{"part":"name","shape":"fillet"|"chamfer","r":size,"edges":"vertical"|"top"|"bottom"|"all"}  (put these before holes are cut)
 Units are mm, Z is up. "at" is the minimum corner of a box, or the centre of a cylinder's starting face.
 The first step of each part must be "add". Extend cuts 1 mm past the faces they pass through.
 Give separate parts separate names, placed where they assemble. Write every repeated hole as its own step.`;
