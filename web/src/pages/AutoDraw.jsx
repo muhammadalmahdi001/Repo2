@@ -5,6 +5,7 @@ import { useApp } from '../ui/app.jsx';
 import { Icon } from '../ui/icons.jsx';
 import Viewer from '../viewer/Viewer.jsx';
 import { KernelClient } from '../kernel/client.js';
+import { LaptopKernel } from '../kernel/laptop.js';
 import { streamAutodraw, loadSession } from '../lib/api.js';
 import { DOC_ACCEPT, extractText } from '../lib/docs.js';
 import { createDesignProject } from '../lib/useData.js';
@@ -127,14 +128,14 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
   // A fresh worker for every run: a design that leaks memory is gone when the run ends.
   const makeKernel = useCallback(() => {
     kernelRef.current?.kill(null);
-    kernelRef.current = new KernelClient({
+    kernelRef.current = new LaptopKernel(new KernelClient({
       createWorker: () =>
         new Worker(new URL('../kernel/autodraw.worker.js', import.meta.url), {
           type: 'module',
         }),
       limits,
       hasConsent: () => true,
-    });
+    }));
     return kernelRef.current;
   }, [limits]);
 

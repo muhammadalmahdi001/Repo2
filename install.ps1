@@ -70,5 +70,5 @@ if ($env:CADBOOK_KEY -or -not (Get-NetTCPConnection -LocalPort 8765 -State Liste
   Start-Process $launcher -WindowStyle Minimized
 }
 Start-Sleep -Seconds 5
-if ($env:CADBOOK_KEY) { Start-Process "$site/laptop.html" } else { Start-Process "$site/?laptop=1" }
+if ($env:CADBOOK_KEY) { Start-Process "$site/#/autodraw" } else { Start-Process "$site/?laptop=1" }
 Write-Host 'Done. If the browser asks about your local network or device, click Allow.'

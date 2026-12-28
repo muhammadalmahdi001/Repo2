@@ -10,7 +10,7 @@ const SOLVE = 'Solve this, do not draw. Set "script" to a plain JavaScript progr
 const HIDE = new Set(['surface', 'points', 'disp', 'stress', 'triangles']);
 const show = (value) => JSON.stringify(value, (k, v) => (HIDE.has(k) ? undefined : v), 2);
 
-export default function Laptop({ token }) {
+export default function Laptop({ token, embedded }) {
   const [laptop, setLaptop] = useState({});
   const [command, setCommand] = useState('');
   const [input, setInput] = useState('');
@@ -133,10 +133,9 @@ export default function Laptop({ token }) {
   const loaded = ['static', 'buckling'].includes(setup.analysis);
 
   return (
-    <div style={{ height: '100%', overflow: 'auto', padding: 16, maxWidth: 1000, margin: '0 auto' }}>
+    <div style={{ padding: embedded ? 0 : 16, maxWidth: 1000, margin: '0 auto' }}>
       <div className="row">
-        <a href="/" onClick={() => setTimeout(() => location.reload())}>← CADbook</a>
-        <h2>Laptop</h2>
+        <h2>On your laptop</h2>
         <span className="muted">{laptop.online || laptop.job?.status === 'running' ? '● Connected' : '○ Not connected'}</span>
         <button className="small" onClick={pair}>Pair or update laptop</button>
       </div>

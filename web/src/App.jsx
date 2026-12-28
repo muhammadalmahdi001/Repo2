@@ -1,3 +1,6 @@
+import Laptop from './pages/Laptop.jsx';
+import Solver from './pages/Solver.jsx';
+import LaptopStatus from './ui/LaptopStatus.jsx';
 import React, { useEffect, useState } from 'react';
 import { clearSession, getConfig, loadSession, login, loginWithCode, register, saveSession, whoami } from './lib/api.js';
 import { detectDevice } from './lib/local.js';
@@ -77,7 +80,7 @@ export default function App() {
     ['projects', 'folder', 'Projects'],
     ['simulate', 'chip', 'Simulate'],
     ['library', 'library', 'Library'],
-    ...(device.solver ? [['solver', 'chip', 'Solver', '/solver']] : []),
+    ['solver', 'chip', 'Solver'],
     ['device', 'info', 'Settings'],
   ];
   const openExample = (ex) => {
@@ -90,7 +93,8 @@ export default function App() {
     route === 'ask' ? <EngineeringAsk config={config} /> :
     route === 'autodraw' ? <AutoDraw config={config} seed={seed} onSeedUsed={() => setSeed(null)} /> :
     route === 'projects' ? <Projects /> :
-    route === 'simulate' ? <Simulate /> :
+    route === 'simulate' ? <><Simulate /><Laptop token={session.token} embedded /></> :
+    route === 'solver' ? <Solver token={session.token} /> :
     route === 'library' ? <Library onOpen={openExample} /> :
     route === 'device' ? <Device config={config} /> :
     <Home config={config} />;
@@ -117,6 +121,7 @@ export default function App() {
         </aside>
         <div className="main">
           <JobBar />
+          {(route === 'autodraw' || route === 'device') && <LaptopStatus />}
           {route === 'simulate' && device.solver && (
             <div className="note" style={{ margin: '12px 16px 0' }}>
               This laptop has the Python solver. For full 3D analysis, thermal stress and sizing, open the <a href="/solver">Solver</a>, <a href="/thermal">Thermal</a> or <a href="/design">Design</a> page.
