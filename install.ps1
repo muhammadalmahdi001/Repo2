@@ -44,11 +44,21 @@ Set-Content $launcher -Encoding Default -Value @(
   "set `"CCX=$ccx`"",
   "`"$py`" `"$home_\python\server.py`""
 )
+if ($env:CADBOOK_KEY) {
+  # Paired: run the agent that takes jobs from the site, instead of the browser helper.
+  Set-Content $launcher -Encoding Default -Value @(
+    '@echo off',
+    'title CADbook laptop agent - keep open',
+    "set `"CCX=$ccx`"",
+    "set `"CADBOOK_KEY=$env:CADBOOK_KEY`"",
+    "`"$py`" `"$home_\python\agent.py`""
+  )
+}
 $startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'cadbook-helper.bat'
 Set-Content $startup -Encoding Default -Value "@start `"`" /min `"$launcher`""
-if (-not (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
+if ($env:CADBOOK_KEY -or -not (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
   Start-Process $launcher -WindowStyle Minimized
 }
 Start-Sleep -Seconds 5
-Start-Process "$site/?laptop=1"
+if ($env:CADBOOK_KEY) { Start-Process "$site/laptop.html" } else { Start-Process "$site/?laptop=1" }
 Write-Host 'Done. If the browser asks about your local network or device, click Allow.'

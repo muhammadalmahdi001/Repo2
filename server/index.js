@@ -9,6 +9,7 @@ import { Auth, HttpError, Limiter } from './auth.js';
 import { Assistant, DEFAULT_MODELS } from './ai.js';
 import { runProgram } from './live.js';
 import { solverPage } from './solverpages.js';
+import { laptopJobs } from './laptopjobs.js';
 import { EngineeringService } from './engineering.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -113,6 +114,7 @@ export async function createApp(options = {}) {
   });
 
   const runs = new Limiter(10, 60000);
+  const laptop = laptopJobs({ env, dir: join(options.dataDir ?? env.DATA_DIR ?? join(ROOT, 'data'), 'laptop'), auth, readJson, sendJson });
 
   async function api(req, res, url) {
     const route = `${req.method} ${url.pathname}`;
@@ -225,7 +227,8 @@ export async function createApp(options = {}) {
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      if (url.pathname.startsWith('/api/')) await api(req, res, url);
+      if (url.pathname.startsWith('/api/laptop/')) await laptop(req, res, url);
+      else if (url.pathname.startsWith('/api/')) await api(req, res, url);
       else await serveStatic(req, res, url);
     } catch (error) {
       if (res.headersSent) return res.destroy();
