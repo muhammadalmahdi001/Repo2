@@ -73,7 +73,7 @@ export function laptopJobs({ env, dir, auth, readJson, sendJson }) {
       if (body.progress) job.progress = String(body.progress).slice(0, 300);
       if (body.error) Object.assign(job, { status: 'failed', progress: String(body.error).slice(0, 500) });
       if (body.result) {
-        const record = { id: job.id, type: job.request.type, date: new Date().toISOString(), script: job.request.script, result: body.result };
+        const record = { id: job.id, type: job.request.type, date: new Date().toISOString(), script: job.request.script ?? (job.feed && JSON.stringify({ request: job.request.ask, parts: job.feed })), result: body.result };
         try {
           await files.save(uid, `${job.id}.json`, record);
           job.status = 'done';
