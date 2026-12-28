@@ -1,6 +1,7 @@
 // The AI turns a request into drawing steps: plain data that the laptop checks and FreeCAD draws.
 const PROMPT = `You plan 3D mechanical parts for FreeCAD. Reply with JSON only:
-{"title":"...","message":"what you made and any size you assumed","steps":[...]}
+{"title":"...","message":"what you made and any size you assumed","steps":[...],"parts":{"part name":{"material":"...","notes":["manufacturing note"]}},"notes":["assembly or loading step"]}
+Name every part as it should appear in the parts list. Give each part short manufacturing notes (stock, machining, fits, heat treatment).
 Each step is one of
 {"part":"name","op":"add"|"cut","shape":"box","at":[x,y,z],"size":[dx,dy,dz]}
 {"part":"name","op":"add"|"cut","shape":"cylinder","at":[x,y,z],"d":diameter,"h":length,"axis":"x"|"y"|"z"}
@@ -36,7 +37,7 @@ export async function makePlan({ request, previous }, env = process.env, fetcher
   try {
     const plan = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     if (!Array.isArray(plan.steps) || !plan.steps.length) throw new Error();
-    return { title: String(plan.title ?? 'Drawing'), message: String(plan.message ?? ''), steps: plan.steps };
+    return { title: String(plan.title ?? 'Drawing'), message: String(plan.message ?? ''), steps: plan.steps, parts: plan.parts ?? {}, notes: plan.notes ?? [] };
   } catch {
     throw new Error('The AI did not return usable drawing steps. Try wording it again.');
   }

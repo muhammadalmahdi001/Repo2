@@ -1,5 +1,5 @@
 """Opens FreeCAD on this computer and has it draw a checked list of steps."""
-import glob, json, math, os, shutil, subprocess, tempfile, time
+import base64, glob, json, math, os, shutil, subprocess, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -23,6 +23,10 @@ def number(value, positive=False):
     if not math.isfinite(value) or abs(value) > 100000 or (positive and value <= 0):
         raise ValueError("A size in the drawing steps is not usable.")
     return value
+
+
+def lines(value):
+    return [str(v)[:300] for v in value[:10]] if isinstance(value, list) else []
 
 
 def check(steps):
@@ -71,12 +75,16 @@ def draw(request, note, seconds=600):
     program = find()
     folder = tempfile.mkdtemp(prefix="cadbook-")  # kept, so the open FreeCAD file stays on disk
     with open(os.path.join(folder, "plan.json"), "w", encoding="utf-8") as f:
-        json.dump({"title": str(request.get("title", "Drawing"))[:120], "author": str(request.get("author", ""))[:40], "steps": check(request.get("steps"))}, f)
+        json.dump({"title": str(request.get("title", "Drawing"))[:120], "author": str(request.get("author", ""))[:30],
+                   "checker": str(request.get("checker", ""))[:30], "notes": lines(request.get("notes")),
+                   "parts": {str(k)[:40]: {"material": str(v.get("material", ""))[:40] or "Mild steel", "notes": lines(v.get("notes"))}
+                             for k, v in list((request.get("parts") or {}).items())[:30] if isinstance(v, dict)}, "steps": check(request.get("steps"))}, f)
     macro = os.path.join(folder, "cadbook.py")
     with open(os.path.join(HERE, "freecad_macro.py"), encoding="utf-8") as f:
         code = f.read().replace("__FOLDER__", folder)
     with open(macro, "w", encoding="utf-8") as f:
         f.write(code)
+    shutil.copy(os.path.join(HERE, "sheet_template.py"), folder)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CADBOOK", "PYTHON"))}
     subprocess.Popen([program, macro], env=env)
     note({"text": "Opening FreeCAD"})
@@ -92,5 +100,14 @@ def draw(request, note, seconds=600):
                 out = json.load(f)
             if "error" in out:
                 raise ValueError(out["error"])
+            if out.get("sheets"):
+                from pypdf import PdfWriter
+                book = PdfWriter()
+                for n in range(1, out["sheets"] + 1):
+                    book.append(os.path.join(folder, "sheet%d.pdf" % n))
+                whole = os.path.join(folder, "drawings.pdf")
+                book.write(whole)
+                with open(whole, "rb") as f:
+                    out["pdf"] = base64.b64encode(f.read()).decode()
             return out
     raise ValueError("FreeCAD did not finish. Look at the FreeCAD window for a message.")

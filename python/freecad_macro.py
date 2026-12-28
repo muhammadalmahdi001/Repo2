@@ -132,116 +132,200 @@ def read(path):
 
 
 def finish():
+    import datetime, glob, sys, TechDraw, TechDrawGui
+    sys.path.insert(0, FOLDER)
+    from sheet_template import sheet
     objects = list(parts.values())
     model, step_file = os.path.join(FOLDER, "model.FCStd"), os.path.join(FOLDER, "model.step")
     doc.saveAs(model)
     Part.export(objects, step_file)
-    result = {"title": plan["title"], "fcstd": read(model), "step": open(step_file, encoding="utf-8", errors="replace").read(), "pdf": ""}
-    put("progress.txt", "FreeCAD: making the drawing sheet")
+    put("progress.txt", "FreeCAD: making the drawing sheets")
+    view3d = Gui.activeDocument().activeView()
     try:
-        import datetime, glob, TechDraw, TechDrawGui
-        templates = glob.glob(os.path.join(App.getResourceDir(), "Mod", "TechDraw", "Templates", "**", "*A3*Landscape*.svg"), recursive=True)
-        sheet_parts = []
-        for name, shape in flat.items():
-            copy = doc.addObject("Part::Feature", "SheetCopy")
-            copy.Shape = shape.removeSplitter()
-            copy.ViewObject.Visibility = False
-            sheet_parts.append(copy)
-        page = doc.addObject("TechDraw::DrawPage", "Sheet")
-        template = doc.addObject("TechDraw::DrawSVGTemplate", "Template")
-        template.Template = sorted(templates, key=len)[0]
-        page.Template = template
-        box = Part.makeCompound([o.Shape for o in objects]).BoundBox
+        view3d.getViewer().setEnabledNaviCube(False)  # this window only; settings are not changed
+    except Exception:
+        pass
+    for name, obj in parts.items():
+        gold = any(w in name.lower() for w in ("work", "component", "hub", "bush"))
+        obj.ViewObject.ShapeColor = (0.85, 0.63, 0.22) if gold else (0.55, 0.59, 0.63)
+
+    def render(shown, lift=0):
+        for o in doc.Objects:
+            o.ViewObject.Visibility = o in shown
+        ordered = sorted(shown, key=lambda o: o.Shape.BoundBox.ZMin)
+        gap = lift * max(o.Shape.BoundBox.ZLength for o in ordered)
+        for i, o in enumerate(ordered):
+            o.Placement.Base.z += gap * i
+        view3d.viewIsometric()
+        view3d.fitAll()
+        path = os.path.join(FOLDER, "render.png")
+        view3d.saveImage(path, 1400, 1000, "White")
+        for i, o in enumerate(ordered):
+            o.Placement.Base.z -= gap * i
+        return read(path)
+
+    def mass(shapes):
+        return "%.2f kg" % (sum(x.Volume for x in shapes) * 7.85e-6)
+
+    info = plan.get("parts") or {}
+    default_material = "MILD STEEL (AISI 1020 / 070M20)"
+    jobs = []
+    if len(parts) > 1:
+        jobs.append(("assembly", plan["title"], list(parts)))
+    jobs += [("detail", name, [name]) for name in parts]
+    jobs.append(("views", plan["title"] + " - 3D views", list(parts)))
+    renders = [render([parts[n] for n in names]) for _, _, names in jobs]
+    exploded = render(objects, 1.2) if len(objects) > 1 else None
+    whole = Part.makeCompound([o.Shape for o in objects]).BoundBox
+    front_half = Part.makeBox(whole.XLength + 2, whole.YLength / 2 + 1, whole.ZLength + 2,
+                              App.Vector(whole.XMin - 1, whole.YMin - 1, whole.ZMin - 1))
+    halves = []
+    for o in objects:
+        h = doc.addObject("Part::Feature", "Half")
+        h.Shape = o.Shape.cut(front_half)
+        h.ViewObject.ShapeColor = o.ViewObject.ShapeColor
+        halves.append(h)
+    half = render(halves)
+    for h in halves:
+        doc.removeObject(h.Name)
+    for o in doc.Objects:
+        o.ViewObject.Visibility = o in objects
+    pages, later = [], []
+    for index, (kind, title, names) in enumerate(jobs, 1):
+        shape = Part.makeCompound([flat[n].removeSplitter() for n in names])
+        box = shape.BoundBox
         longest = max(box.XLength, box.YLength, box.ZLength)
-        scale = next((k for k in (5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02) if longest * k <= 130), 0.01)
-        for label, direction, x, y in (("Front", (0, -1, 0), 130, 235), ("Top", (0, 0, 1), 130, 115), ("Iso", (1, -1, 1), 310, 185)):
-            view = doc.addObject("TechDraw::DrawViewPart", label)
-            page.addView(view)
-            view.Source = sheet_parts
-            view.Direction = App.Vector(*direction)
-            if label != "Iso":
-                view.XDirection = App.Vector(1, 0, 0)
-            view.ScaleType = "Custom"
-            view.Scale = scale
-            view.X, view.Y = x, y
-        doc.recompute()
-        page.ViewObject.show()
-        texts = template.EditableTexts
-        texts.update({"FC-Title": plan["title"][:40], "AuthorName": plan["author"], "CreationDate": datetime.date.today().strftime("%d/%m/%Y"),
-                      "scale": "%g:1" % scale if scale >= 1 else "1:%g" % (1 / scale), "SheetNumber": "1 / 1", "Subtitle": "mm, first angle",
-                      "SupervisorName": "", "CheckDate": "", "Weight": "", "drawing_number": ""})
-        template.EditableTexts = texts
+        scale = next((k for k in (5, 2, 1, 0.5, 0.2, 0.1, 0.05) if longest * k <= 135), 0.02)
+        data = {"author": plan["author"], "checker": plan["checker"], "date": datetime.date.today().strftime("%d/%m/%y"),
+                "comments": "MMEN 420 - JIGS & FIXTURES", "title": [title] if kind != "detail" else [title, "(DETAIL)"],
+                "number": "MMEN420-%02d" % index, "sheet": "%d OF %d" % (index, len(jobs)), "weight": mass([flat[n] for n in names]),
+                "scale": "%g:1" % scale if scale >= 1 else "1:%g" % (1 / scale),
+                "material": (info.get(title) or {}).get("material", default_material) if kind == "detail" else "SEE PARTS LIST",
+                "notes_title": "MANUFACTURING DATA" if kind == "detail" else "NOTES"}
+        picture = renders[index - 1]
+        if kind == "views":
+            data.update(scale="N/A", weight="", images=[(30, 26, 154, 110, picture), (232, 26, 154, 110, half)], labels=[(20, 22, "ISOMETRIC - ASSEMBLED"), (222, 22, "ISOMETRIC - HALF SECTION")],
+                        notes=plan["notes"], notes_title="ASSEMBLY SEQUENCE", notes_top=155)
+            if exploded:
+                data["images"].append((30, 150, 180, 129, exploded))
+                data["labels"].append((20, 146, "EXPLODED VIEW"))
+        else:
+            data.update(images=[(250, 16, 154, 110, picture)], labels=[(20, 22, "SECTION A-A"), (20, 142, "PLAN")],
+                        notes=(info.get(title) or {}).get("notes") if kind == "detail" else plan["notes"])
+            if kind == "assembly":
+                data["parts"] = [(i, n.upper()[:46], 1, (info.get(n) or {}).get("material", "Mild steel")[:38]) for i, n in enumerate(names, 1)]
+        path = os.path.join(FOLDER, "sheet%d.svg" % index)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(sheet(data))
+        page = doc.addObject("TechDraw::DrawPage", "Sheet%d" % index)
+        template = doc.addObject("TechDraw::DrawSVGTemplate", "Template%d" % index)
+        template.Template = path
+        page.Template = template
+        pages.append(page)
+        if kind == "views":
+            continue
+        copy = doc.addObject("Part::Feature", "SheetCopy")
+        copy.Shape = shape
+        copy.ViewObject.Visibility = False
+        top = doc.addObject("TechDraw::DrawViewPart", "Plan%d" % index)
+        page.addView(top)
+        top.Source = [copy]
+        top.Direction, top.XDirection = App.Vector(0, 0, 1), App.Vector(1, 0, 0)
+        top.ScaleType, top.Scale, top.X, top.Y = "Custom", scale, 115, 90
+        top.HardHidden = True
+        cut = doc.addObject("TechDraw::DrawViewSection", "Section%d" % index)
+        page.addView(cut)
+        cut.BaseView, cut.Source, cut.SectionOrigin = top, [copy], box.Center
+        cut.SectionNormal = cut.Direction = App.Vector(0, -1, 0)
+        cut.XDirection = App.Vector(1, 0, 0)
+        cut.ScaleType, cut.Scale, cut.X, cut.Y = "Custom", scale, 115, 215
+        cut.SectionSymbol = "A"
+        later.append((kind, names, page, cut, top, box, scale))
+    doc.recompute()
 
-        def dimension():
-            front, top = doc.getObject("Front"), doc.getObject("Top")
-            c = box.Center
-            x0, x1 = box.XMin - c.x, box.XMax - c.x
-            y0, y1 = box.YMin - c.y, box.YMax - c.y
-            z0, z1 = box.ZMin - c.z, box.ZMax - c.z
-            V = App.Vector
-            def line(view, kind, a, b, x, y):
-                true = abs(b.x - a.x) if kind == "DistanceX" else abs(b.y - a.y)
-                factor = scale
-                for attempt in (1, 2):  # versions differ on point units, so measure and correct
-                    d = TechDraw.makeDistanceDim(view, kind, a * factor, b * factor)
-                    doc.recompute()
-                    got = abs(d.getRawValue())
-                    if abs(got - true) <= 0.01 * true or not got:
-                        break
-                    if attempt == 1:
-                        doc.removeObject(d.Name)
-                        factor *= true / got
-                    else:
-                        notes.append("Check the dimensions: one does not match the model.")
-                d.X, d.Y = x, y
-            gap = 9
-            line(front, "DistanceX", V(x0, z1, 0), V(x1, z1, 0), 0, z1 * scale + gap)
-            line(front, "DistanceY", V(x1, z0, 0), V(x1, z1, 0), x1 * scale + gap, 0)
-            line(top, "DistanceY", V(x1, y0, 0), V(x1, y1, 0), x1 * scale + gap, 0)
-            circles = {}
-            for i, edge in enumerate(top.getVisibleEdges()):
-                if type(edge.Curve).__name__ == "Circle" and edge.isClosed():
-                    circles.setdefault(round(edge.Curve.Radius / scale, 2), []).append((i, edge.Curve.Center))
-            for n, (radius, found) in enumerate(sorted(circles.items())[:6]):
-                d = doc.addObject("TechDraw::DrawViewDimension", "Dia")
-                d.Type = "Diameter"
-                d.References2D = [(top, "Edge%d" % found[0][0])]
-                d.FormatSpec = ("%d x " % len(found) if len(found) > 1 else "") + threads.get(radius, "\u00d8%.6g")
-                d.Arbitrary = radius in threads
-                page.addView(d)
-                d.X, d.Y = x0 * scale - 14, y1 * scale - 9 * n
-            # Hole positions from the left and lower faces, smallest first so the lines do not cross.
-            centres = [c for found in circles.values() for _, c in found]
-            xs = sorted({round(c.x / scale, 1) for c in centres})[:6]
-            ys = sorted({round(-c.y / scale, 1) for c in centres})[:6]  # drawn edges have Y downwards
-            for n, px in enumerate(xs, 1):
-                line(top, "DistanceX", V(x0, y0, 0), V(px, y0, 0), (x0 + px) / 2 * scale, y0 * scale - 8 * n)
-            for n, py in enumerate(ys, 1):
-                line(top, "DistanceY", V(x0, y0, 0), V(x0, py, 0), x0 * scale - 8 * n, (y0 + py) / 2 * scale)
-            seen_x = xs
-            line(top, "DistanceX", V(x0, y0, 0), V(x1, y0, 0), 0, y0 * scale - 8 * (len(seen_x) + 1))
-            doc.recompute()
+    def style(obj):
+        for key, value in (("Font", "Century Gothic"), ("Fontsize", 3.5), ("LineWidth", 0.25)):
+            if hasattr(obj.ViewObject, key):
+                setattr(obj.ViewObject, key, value)
 
-        def add_dimensions():
+    def dimension(kind, names, page, front, top, box, scale):
+        c = box.Center
+        x0, x1, y0, y1 = box.XMin - c.x, box.XMax - c.x, box.YMin - c.y, box.YMax - c.y
+        z0, z1 = box.ZMin - c.z, box.ZMax - c.z
+        V = App.Vector
+
+        def line(view, way, a, b, x, y):
+            true = abs(b.x - a.x) if way == "DistanceX" else abs(b.y - a.y)
+            factor = scale
+            for attempt in (1, 2):  # versions differ on point units, so measure and correct
+                d = TechDraw.makeDistanceDim(view, way, a * factor, b * factor)
+                doc.recompute()
+                got = abs(d.getRawValue())
+                if abs(got - true) <= 0.01 * true or not got:
+                    break
+                if attempt == 1:
+                    doc.removeObject(d.Name)
+                    factor *= true / got
+                else:
+                    notes.append("Check the dimensions: one does not match the model.")
+            d.X, d.Y = x, y
+            style(d)
+
+        line(front, "DistanceX", V(x0, z1, 0), V(x1, z1, 0), 0, z1 * scale + 9)
+        line(front, "DistanceY", V(x1, z0, 0), V(x1, z1, 0), x1 * scale + 10, 0)
+        if kind == "assembly":
+            line(top, "DistanceY", V(x1, y0, 0), V(x1, y1, 0), x1 * scale + 10, 0)
+            for i, name in enumerate(names, 1):
+                m = parts[name].Shape.BoundBox
+                b = doc.addObject("TechDraw::DrawViewBalloon", "Balloon")
+                b.SourceView = front
+                b.OriginX, b.OriginY = (m.Center.x - c.x) * scale, (m.Center.z - c.z) * scale
+                b.Text = str(i)
+                page.addView(b)
+                b.X, b.Y = x1 * scale + 22, z0 * scale + 9 * (i - 1)
+                style(b)
+            return
+        circles = {}
+        for i, edge in enumerate(top.getVisibleEdges()):
+            if type(edge.Curve).__name__ == "Circle" and edge.isClosed():
+                circles.setdefault(round(edge.Curve.Radius / scale, 2), []).append((i, edge.Curve.Center))
+        for n, (radius, found) in enumerate(sorted(circles.items())[:6]):
+            d = doc.addObject("TechDraw::DrawViewDimension", "Dia")
+            d.Type = "Diameter"
+            d.References2D = [(top, "Edge%d" % found[0][0])]
+            d.FormatSpec = ("%d x " % len(found) if len(found) > 1 else "") + threads.get(radius, "\u00d8%.6g")
+            d.Arbitrary = radius in threads
+            page.addView(d)
+            d.X, d.Y = x1 * scale + 16, y1 * scale - 9 * n
+            style(d)
+        centres = [p for found in circles.values() for _, p in found]
+        xs = sorted({round(p.x / scale, 1) for p in centres if abs(p.x) > 0.05})[:4]
+        ys = sorted({round(-p.y / scale, 1) for p in centres if abs(p.y) > 0.05})[:4]  # drawn edges have Y downwards
+        for n, px in enumerate(xs, 1):
+            line(top, "DistanceX", V(x0, y0, 0), V(px, y0, 0), (x0 + px) / 2 * scale, y0 * scale - 7 * n)
+        for n, py in enumerate(ys, 1):
+            line(top, "DistanceY", V(x0, y0, 0), V(x0, py, 0), x0 * scale - 7 * n, (y0 + py) / 2 * scale)
+        line(top, "DistanceX", V(x0, y0, 0), V(x1, y0, 0), 0, y0 * scale - 7 * (len(xs) + 1))
+
+    def add_dimensions():
+        for item in later:
             try:
-                dimension()
+                dimension(*item)
             except Exception as error:
                 notes.append("Some dimensions are missing: %s" % error)
-            QtCore.QTimer.singleShot(3000, guard(export))
+        doc.recompute()
+        QtCore.QTimer.singleShot(5000, guard(export))
 
-        def export():  # views are computed in the background, so wait before printing
-            result["warning"] = " ".join(notes)
-            pdf = os.path.join(FOLDER, "drawing.pdf")
-            TechDrawGui.exportPageAsPdf(page, pdf)
-            result["pdf"] = read(pdf)
-            doc.save()
-            result["fcstd"] = read(model)
-            put("result.json", json.dumps(result))
+    def export():  # views are computed in the background, so wait before printing
+        for n, page in enumerate(pages, 1):
+            page.ViewObject.show()
+            QtCore.QCoreApplication.processEvents()
+            TechDrawGui.exportPageAsPdf(page, os.path.join(FOLDER, "sheet%d.pdf" % n))
+        doc.save()
+        put("result.json", json.dumps({"title": plan["title"], "fcstd": read(model), "sheets": len(pages), "pdf": "",
+                                       "step": open(step_file, encoding="utf-8", errors="replace").read(), "warning": " ".join(notes)}))
 
-        QtCore.QTimer.singleShot(5000, guard(add_dimensions))
-    except Exception as error:
-        result["warning"] = "No drawing sheet: %s" % error
-        put("result.json", json.dumps(result))
+    QtCore.QTimer.singleShot(8000, guard(add_dimensions))
 
 
 QtCore.QTimer.singleShot(1500, guard(step))
