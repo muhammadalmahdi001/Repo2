@@ -3,7 +3,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const TYPES = ['make', 'converge'];
+const TYPES = ['make', 'converge', 'draw'];
 
 // Files go to a private Supabase Storage bucket when configured, else to local (temporary) disk.
 function store(env, dir) {

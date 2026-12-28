@@ -8,6 +8,7 @@ try {
 }
 let step = '';
 let waiting = '';
+let script = null;
 
 async function api(path, body, method = body ? 'POST' : 'GET') {
   const res = await fetch(`/api/laptop/${path}`, {
@@ -39,7 +40,12 @@ function save(name, text) {
 
 function show(record) {
   const r = record.result;
-  if (record.type === 'make') {
+  if (record.type === 'draw') {
+    step = r.step;
+    $('sheet').src = URL.createObjectURL(new Blob([r.svg], { type: 'image/svg+xml' }));
+    $('sheet').hidden = false;
+    $('out').textContent = `Drawn: ${r.title}`;
+  } else if (record.type === 'make') {
     step = r.step;
     Viewer.show(r.preview, { paint: () => '#b8b8b8' });
     $('out').textContent = 'Part ready.';
@@ -60,7 +66,9 @@ async function listFiles() {
       get.onclick = () =>
         api(`files/${name}`)
           .then((f) =>
-            f.type === 'make'
+            f.type === 'draw'
+              ? (save('drawing.svg', f.result.svg), save('model.step', f.result.step), save('model.stl', Uint8Array.from(atob(f.result.stl), (c) => c.charCodeAt(0))))
+              : f.type === 'make'
               ? save('part.step', f.result.step)
               : save('results.csv', ['elements,displacement_mm,von_mises_MPa', ...f.result.runs.map((x) => `${x.elements},${x.maxDisplacement},${x.maxVonMises}`)].join('\n'))
           )
@@ -91,6 +99,27 @@ async function poll() {
 
 const send = (request) => api('jobs', request).then(({ id }) => (waiting = id)).catch(fail);
 $('part').onchange = dims;
+// The AI on the server writes the program; the laptop builds it. A second request changes the same design.
+$('draw').onclick = async () => {
+  const content = $('ask').value.trim();
+  if (!content) return;
+  $('draw').disabled = true;
+  $('out').textContent = 'Writing the drawing instructions…';
+  try {
+    const res = await fetch('/api/ai/autodraw', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: [{ role: 'user', content }], script }),
+    });
+    const reply = await res.json();
+    if (!res.ok || !reply.script) throw new Error(reply.error || reply.message || 'No drawing came back.');
+    script = reply.script;
+    await send({ type: 'draw', script });
+  } catch (error) {
+    fail(error);
+  }
+  $('draw').disabled = false;
+};
 $('make').onclick = () => send({ type: 'make', part: $('part').value, dims: Object.fromEntries([...$('dims').querySelectorAll('input')].map((i) => [i.name, i.value])) });
 $('file').onchange = async () => (step = (await $('file').files[0]?.text()) ?? step);
 $('run').onclick = () =>

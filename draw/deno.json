@@ -1,0 +1,1 @@
+{ "imports": { "replicad": "npm:replicad@1.2.2", "replicad-opencascadejs": "npm:replicad-opencascadejs@1.2.1", "replicad-opencascadejs/wasm": "npm:replicad-opencascadejs@1.2.1/wasm" }, "lock": false }

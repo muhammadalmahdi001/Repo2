@@ -1,10 +1,11 @@
 """Laptop agent: takes this account's jobs from the CADbook site and runs them natively."""
 import json, os, sys, threading, time, urllib.request
 from jobs import Runner
+from draw import draw
 
 SITE = os.environ.get("CADBOOK_SITE", "https://cadbook.onrender.com").rstrip("/")
 KEY = os.environ.get("CADBOOK_KEY", "")
-TYPES = ("make", "converge")
+TYPES = ("make", "converge", "draw")
 
 
 def call(path, body=None):
@@ -34,7 +35,11 @@ def work(runner, job):
     try:
         if job["request"].get("type") not in TYPES:
             raise ValueError("Unknown job type")
-        outcome = {"result": runner.run(job["request"], note)}
+        if job["request"]["type"] == "draw":
+            latest[0] = "Drawing on your laptop"
+            outcome = {"result": draw(job["request"].get("script", ""))}
+        else:
+            outcome = {"result": runner.run(job["request"], note)}
     except Exception as error:
         outcome = {"error": str(error)}
     done.set()

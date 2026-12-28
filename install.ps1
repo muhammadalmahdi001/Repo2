@@ -29,11 +29,19 @@ if (Test-Path $unpacked) { Remove-Item $unpacked -Recurse -Force }
 Expand-Archive $zip $unpacked
 if (Test-Path "$home_\python") { Remove-Item "$home_\python" -Recurse -Force }
 Copy-Item "$unpacked\Repo2-main\python" $home_ -Recurse
+foreach ($dir in 'draw', 'src', 'web\src\kernel', 'web\src\lib', 'web\src\model') {
+  if (Test-Path "$home_\$dir") { Remove-Item "$home_\$dir" -Recurse -Force }
+  New-Item -ItemType Directory -Force (Split-Path "$home_\$dir") | Out-Null
+  Copy-Item "$unpacked\Repo2-main\$dir" "$home_\$dir" -Recurse
+}
 
 Write-Host '3/4  Meshing and solver packages (the longest step)'
 & $python -m venv "$home_\env"; Check 'Creating the Python environment'
 $py = "$home_\env\Scripts\python.exe"
-& $py -m pip install --quiet -r "$home_\python\requirements.txt" cad-ccx==2.23.0; Check 'Installing packages'
+& $py -m pip install --quiet -r "$home_\python\requirements.txt" cad-ccx==2.23.0 deno==2.9.10; Check 'Installing packages'
+$deno = "$home_\env\Scripts\deno.exe"
+$env:DENO_DIR = "$home_\deno-cache"
+& $deno cache --config "$home_\draw\deno.json" "$home_\draw\run.mjs"; Check 'Downloading the drawing engine'
 $ccx = & $py -c 'import cad_ccx; print(cad_ccx.executable())'; Check 'Finding CalculiX'
 
 Write-Host '4/4  Starting the helper, now and at every sign-in'
@@ -51,6 +59,8 @@ if ($env:CADBOOK_KEY) {
     'title CADbook laptop agent - keep open',
     "set `"CCX=$ccx`"",
     "set `"CADBOOK_KEY=$env:CADBOOK_KEY`"",
+    "set `"DENO=$deno`"",
+    "set `"DENO_DIR=$home_\deno-cache`"",
     "`"$py`" `"$home_\python\agent.py`""
   )
 }
