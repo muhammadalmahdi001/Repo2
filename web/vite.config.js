@@ -19,6 +19,16 @@ const logo = () => ({
   },
 });
 
+// The report builder is a plain page, so it loads pdf.js from the site to show FreeCAD drawing sheets.
+const reportPdf = () => ({
+  name: 'cadbook-report-pdf',
+  generateBundle() {
+    for (const fileName of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
+      this.emitFile({ type: 'asset', fileName, source: readFileSync(here(`../node_modules/pdfjs-dist/build/${fileName}`)) });
+    }
+  },
+});
+
 // Adds the PDF and Report buttons beside AutoDraw's SVG export.
 const sheetButtons = () => ({
   name: 'cadbook-sheet-buttons',
@@ -35,7 +45,7 @@ const sheetButtons = () => ({
 
 export default defineConfig({
   root: here('.'),
-  plugins: [sheetButtons(), react(), logo()],
+  plugins: [sheetButtons(), react(), logo(), reportPdf()],
   // Solver modules from the original CADbook code are pure JavaScript and are reused in the browser.
   resolve: { alias: { '@solvers/drawing.js': here('../src/final.js'), '@solvers': here('../src') } },
   build: { outDir: 'dist', emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 6000, assetsInlineLimit: 0 },
