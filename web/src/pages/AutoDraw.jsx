@@ -15,6 +15,7 @@ import { go } from '../App.jsx';
 import LiveSheet from '../ui/LiveSheet.jsx';
 import { LANGUAGES, runDrawing } from '../lib/plotrun.js';
 import { plotToSvg } from '@solvers/plot.js';
+import { stagedPrefix } from '@solvers/staged.js';
 
 // The program inside a half-received JSON reply.
 function peek(raw) {
@@ -32,6 +33,7 @@ const SUGGESTIONS = [
 ];
 const MAX_REPAIRS = 2;
 const BIG_PASTE = 100_000; // longer pastes are held aside, because a text box that size freezes phones
+const SHOW_ALL = 100_000; // a message up to this long is shown whole; the AI always gets all of it
 const key = (user) => `cadbook-autodraw-${user.id}`;
 
 function readSaved(user) {
@@ -41,11 +43,25 @@ function readSaved(user) {
     return null;
   }
 }
+// What you typed is kept in full (long specifications included); only if the browser refuses do the
+// saved copies get shorter. The AI's own replies are kept short.
 function writeSaved(user, value) {
-  try {
-    globalThis.localStorage.setItem(key(user), JSON.stringify(value));
-  } catch {
-    /* storage may be blocked; the design still works */
+  for (const cap of [150_000, 20_000, 2_000]) {
+    try {
+      globalThis.localStorage.setItem(
+        key(user),
+        JSON.stringify({
+          ...value,
+          messages: value.messages.map((m) => ({
+            ...m,
+            content: m.content.slice(0, m.role === 'user' ? cap : 4000),
+          })),
+        }),
+      );
+      return;
+    } catch {
+      /* too big, or storage is blocked: try a shorter copy */
+    }
   }
 }
 
@@ -93,6 +109,12 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
     );
   const abort = useRef(null);
   const partial = useRef('');
+  // The AI's thinking is kept, so a Stop, an error or a model that gives up does not lose it: the next
+  // request (and the next model) continues from it.
+  const thoughts = useRef(saved?.thoughts ?? '');
+  const thinkRef = useRef('');
+  // Parts that are drawn while the program is still being written.
+  const stage = useRef({ done: 0, next: null, job: null, checked: 0 });
   useEffect(() => () => abort.current?.abort(), []);
   const stop = () => abort.current?.abort();
 
@@ -119,10 +141,11 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
   }, [messages, busy]);
   useEffect(() => {
     writeSaved(user, {
-      messages: messages.slice(-30).map((m) => ({ ...m, content: m.content.slice(0, 4000) })),
+      messages: messages.slice(-30),
       script: script.length < 1_000_000 ? script : '',
+      thoughts: thoughts.current,
     });
-  }, [user, messages, script]);
+  }, [user, messages, script, stopped, error]);
 
   // A fresh worker for every run: a design that leaks memory is gone when the run ends.
   const makeKernel = useCallback(() => {
@@ -162,7 +185,7 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
 
   // Builds a program in the browser. Resolves to { ok, result } or { ok: false, error }.
   const run = useCallback(
-    async (code) => {
+    async (code, { draft = false } = {}) => {
       if (!(await ensureConsent()))
         return {
           ok: false,
@@ -171,13 +194,14 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
         };
       const kernel = makeKernel();
       try {
-        setStatus('Building the model in your browser');
+        if (!draft) setStatus('Building the model in your browser');
         const result = await kernel.call('runScript', [code], { label: 'Building the model' });
         await show(kernel, result);
         setDesign(result);
         return { ok: true, result };
       } catch (e) {
-        setDesign(null);
+        // A half-written program may fail; the finished one is built and checked as before.
+        if (!draft) setDesign(null);
         return { ok: false, error: e.message ?? String(e) };
       }
     },
@@ -196,7 +220,32 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
       setStopped(false);
       const carried = partial.current;
       partial.current = '';
+      thinkRef.current = thoughts.current;
+      stage.current.done = 0;
+      stage.current.next = null;
       let raw = '';
+      // Draws each part as soon as the model has finished writing it.
+      const drawAsItArrives = (program) => {
+        const st = stage.current;
+        const found = stagedPrefix(program);
+        if (!found || found.count <= st.done) return;
+        st.next = found;
+        if (st.job) return;
+        st.job = (async () => {
+          try {
+            while (st.next && st.next.count > st.done) {
+              const part = st.next;
+              st.next = null;
+              st.done = part.count;
+              setStatus(`Drawing part ${part.count}: ${part.name}`);
+              const out = await run(part.code, { draft: true });
+              if (out.consent) st.done = Infinity;
+            }
+          } finally {
+            st.job = null;
+          }
+        })();
+      };
       abort.current = new AbortController();
       try {
         const token = loadSession()?.token;
@@ -207,21 +256,44 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
             attempt ? `Fixing the program (try ${attempt} of ${MAX_REPAIRS})` : 'Thinking',
           );
           raw = '';
+          stage.current.done = 0;
+          stage.current.next = null;
           setLive({ thinking: '', raw: '' });
           const reply = await streamAutodraw(
             token,
             {
               partial: carried || null,
-              messages: history.slice(-8).map(({ role, content: c }, i, all) => ({
-                role,
-                content: i === all.length - 1 ? c : c.slice(0, 4000),
-              })),
+              // Everything you wrote is sent in full: the recent messages plus the first one (the
+              // specification). The server shares out the room and reads very long ones in parts.
+              messages: (history.findIndex((m) => m.role === 'user') < history.length - 8
+                ? [history.find((m) => m.role === 'user'), ...history.slice(-8)]
+                : history.slice(-8)
+              ).map(({ role, content: c }) => ({ role, content: c })),
+              thoughts: thinkRef.current || null,
               script: current || null,
               error: runError || null,
               documents: docs.map(({ name, text: t }) => ({ name, text: t })),
             },
             (type, delta) => {
-              if (type === 'code') raw += delta;
+              if (type === 'restart') {
+                // A different model took over and writes the program again from the start.
+                raw = '';
+                stage.current.done = 0;
+                stage.current.next = null;
+                setLive((l) => ({ ...l, raw: '' }));
+                return;
+              }
+              if (type === 'note') {
+                setLive((l) => ({ ...l, thinking: `${l.thinking}\n— ${delta} —\n` }));
+                return;
+              }
+              if (type === 'code') {
+                raw += delta;
+                if (Date.now() - stage.current.checked > 400) {
+                  stage.current.checked = Date.now();
+                  drawAsItArrives(peek(raw));
+                }
+              } else thinkRef.current = (thinkRef.current + delta).slice(-40_000);
               setLive((l) =>
                 type === 'code' ? { ...l, raw } : { ...l, thinking: l.thinking + delta },
               );
@@ -229,14 +301,17 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
             abort.current.signal,
           );
           if (!reply.script) {
+            thoughts.current = '';
             setMessages([...history, { role: 'assistant', content: reply.message }]);
             return;
           }
           current = reply.script;
           setScript(current);
           setDraft(current);
+          await stage.current.job;
           const out = await run(current);
           if (out.ok) {
+            thoughts.current = '';
             setMessages([
               ...history,
               {
@@ -280,8 +355,12 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
       } catch (e) {
         if (abort.current.signal.aborted) {
           partial.current = peek(raw) || carried;
+          thoughts.current = thinkRef.current;
           setStopped(true);
-        } else setError(e.message ?? String(e));
+        } else {
+          thoughts.current = thinkRef.current;
+          setError(e.message ?? String(e));
+        }
       } finally {
         setBusy(false);
         setStatus('');
@@ -428,6 +507,8 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
     setLive({ thinking: '', raw: '' });
     setStopped(false);
     partial.current = '';
+    thoughts.current = '';
+    thinkRef.current = '';
     setScript('');
     setDraft('');
     setDesign(null);
@@ -472,9 +553,17 @@ export default function AutoDraw({ config, seed, onSeedUsed }) {
           <div className="msgs">
             {messages.map((m, i) => (
               <div key={i} className={`msg ${m.role}`}>
-                <div className="bubble" style={{ whiteSpace: 'pre-wrap' }}>
-                  {m.content.length > 2000
-                    ? `${m.content.slice(0, 2000)}… (${m.content.length.toLocaleString('en-US')} characters)`
+                <div
+                  className="bubble"
+                  style={{
+                    whiteSpace: 'pre-wrap',
+                    overflowWrap: 'anywhere',
+                    maxHeight: 360,
+                    overflow: 'auto',
+                  }}
+                >
+                  {m.content.length > SHOW_ALL
+                    ? `${m.content.slice(0, 20_000)}\n… ${(m.content.length - 20_000).toLocaleString('en-US')} more characters are not shown here. The AI receives all ${m.content.length.toLocaleString('en-US')}.`
                     : m.content}
                 </div>
                 {m.failed && (
