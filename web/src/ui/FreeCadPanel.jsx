@@ -11,6 +11,8 @@ export default function FreeCadPanel() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState(null);
+  const [reg, setReg] = useState('');
+  const [report, setReport] = useState('');
   const previous = useRef(null);
   const [log, setLog] = useState([]);
   const [thinking, setThinking] = useState('');
@@ -34,6 +36,7 @@ export default function FreeCadPanel() {
     setThinking('');
     setView(null);
     setMade(null);
+    setReport('');
     const plan = { title: 'Drawing', steps: [], parts: {}, notes: [], thinking: '', request: ask };
     const last = previous.current;
     if (last?.unfinished) Object.assign(plan, { thinking: last.thinking, request: last.request });
@@ -81,7 +84,7 @@ export default function FreeCadPanel() {
           plan.title = event.title;
           say(`${event.title}. ${event.thinking}`);
         } else if (event.type === 'part') {
-          if (!id) ({ id } = await laptopApi('jobs', { type: 'freecad', live: true, title: plan.title, author, checker }));
+          if (!id) ({ id } = await laptopApi('jobs', { type: 'freecad', live: true, title: plan.title, author, checker, ask: plan.request }));
           const { name, material, notes, steps } = event;
           await send({ name, material, notes, steps });
           plan.steps.push(...steps);
@@ -102,6 +105,12 @@ export default function FreeCadPanel() {
       const { result } = await laptopApi(`files/${id}.json`);
       previous.current = { ...plan, unfinished: Boolean(warning) };
       setMade(result);
+      try {
+        localStorage.setItem('cadbook.report', JSON.stringify({ name: author, reg }));
+      } catch {
+        // Without storage the report page asks for the name and number.
+      }
+      setReport(id);
       setStatus(`${message} ${result.warning ?? ''}`);
     } catch (error) {
       // Keep the thinking and drawn parts, so pressing Draw again carries on from here.
@@ -117,10 +126,11 @@ export default function FreeCadPanel() {
     <details className="note">
       <summary>Draw in FreeCAD on your laptop</summary>
       <textarea rows={2} style={{ width: '100%' }} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="What to draw or change, with sizes in mm" />
-      <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Name for the title block" />{' '}
+      <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Your name (title block and report)" />{' '}
+      <input value={reg} onChange={(e) => setReg(e.target.value)} placeholder="Registration number (report)" />{' '}
       <input value={checker} onChange={(e) => setChecker(e.target.value)} placeholder="Checked by" />{' '}
       <button className="small" disabled={busy || !ask.trim()} onClick={draw}>Draw in FreeCAD</button>{' '}
-      {previous.current && <button className="small" disabled={busy} onClick={() => { previous.current = null; setMade(null); setStatus(''); }}>New design</button>}{' '}
+      {previous.current && <button className="small" disabled={busy} onClick={() => { previous.current = null; setMade(null); setReport(''); setStatus(''); }}>New design</button>}{' '}
       {made && (
         <>
           <button className="small" onClick={() => saveBytes(bytes(made.fcstd), 'model.FCStd', 'application/octet-stream')}>FreeCAD file</button>{' '}
@@ -130,6 +140,9 @@ export default function FreeCadPanel() {
       )}
       {busy && <button className="small" onClick={() => running.current?.abort()}>Stop</button>}
       {status && <p role="status">{status}</p>}
+      {report && (
+        <iframe title="Egerton University report" src={`/report.html?drawing=${report}.json&auto=1`} style={{ width: '100%', height: '70vh', background: '#fff' }} />
+      )}
       {thinking && (
         <>
           <strong>What the AI is thinking</strong>
