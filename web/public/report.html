@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CADbook report builder</title>
+<style>
+  body { font-family: 'Times New Roman', Times, serif; max-width: 180mm; margin: 0 auto; padding: 1rem; line-height: 1.5; background: #fff; color: #000; }
+  #controls input, #controls textarea, #controls button { font: inherit; padding: 0.3rem; margin: 0.2rem 0; }
+  #controls input, #controls textarea { width: 100%; box-sizing: border-box; }
+  .cover { text-align: center; font-weight: bold; min-height: 250mm; }
+  .cover p { margin: 0.3em 0; } .cover .gap { margin-top: 3em; } .cover .plain { font-weight: normal; }
+  .cover img { width: 40mm; }
+  .page { break-before: page; }
+  table { border-collapse: collapse; width: 100%; } td { border: 1px solid #000; padding: 2px 6px; }
+  h2 { font-size: 1.15rem; text-transform: uppercase; } h3 { font-size: 1rem; }
+  h2, h3 { break-after: avoid; }
+  .sheet { break-before: page; page: wide; } .sheet img { width: 100%; max-height: 175mm; }
+  @page { size: A4; margin: 20mm; @bottom-center { content: counter(page); } }
+  @page :first { @bottom-center { content: none; } }
+  @page wide { size: A4 landscape; margin: 10mm; }
+  @media print { #controls { display: none; } body { padding: 0; max-width: none; } }
+</style>
+<div id="controls">
+  <p><a href="/laptop.html">Back to laptop control</a></p>
+  <h1>Report builder</h1>
+  <label>Name <input id="name" /></label>
+  <label>Registration number <input id="reg" /></label>
+  <details><summary>Assignment brief and cover details (optional)</summary>
+    <textarea id="brief" rows="4" placeholder="Paste the assignment question"></textarea>
+    <label>Course <input id="course" value="MMEN 420: JIGS AND FIXTURES" /></label>
+    <label>Lecturer <input id="lecturer" value="Dr. Edwin Cheruiyot" /></label>
+  </details>
+  <button id="make">Write report from my latest drawing</button>
+  <button id="print" disabled>Save as PDF</button>
+  <p id="msg"></p>
+</div>
+<div id="report"></div>
+<script src="/report.js"></script>

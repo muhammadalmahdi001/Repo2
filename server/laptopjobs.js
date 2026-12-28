@@ -2,6 +2,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeReport } from './report.js';
 
 const TYPES = ['make', 'converge', 'draw'];
 
@@ -66,7 +67,7 @@ export function laptopJobs({ env, dir, auth, readJson, sendJson }) {
       if (body.progress) job.progress = String(body.progress).slice(0, 300);
       if (body.error) Object.assign(job, { status: 'failed', progress: String(body.error).slice(0, 500) });
       if (body.result) {
-        const record = { id: job.id, type: job.request.type, date: new Date().toISOString(), result: body.result };
+        const record = { id: job.id, type: job.request.type, date: new Date().toISOString(), script: job.request.script, result: body.result };
         try {
           await files.save(uid, `${job.id}.json`, record);
           job.status = 'done';
@@ -84,6 +85,17 @@ export function laptopJobs({ env, dir, auth, readJson, sendJson }) {
       return sendJson(res, 200, { online: Date.now() - me.seen < 15000, permanent: files.permanent, job: id ? { id, status, progress } : null });
     }
     if (route === 'POST /pair') return sendJson(res, 200, { key: `${uid}.${sign(uid)}`, stable: auth.secretFromEnv });
+    if (route === 'POST /report') {
+      if (me.writing) return sendJson(res, 429, { error: 'A report is already being written' });
+      me.writing = true;
+      try {
+        return sendJson(res, 200, await writeReport(await readJson(req, 500_000), env));
+      } catch (error) {
+        return sendJson(res, 502, { error: error.message });
+      } finally {
+        me.writing = false;
+      }
+    }
     if (route === 'POST /jobs') {
       const request = await readJson(req, 20_000_000);
       if (!TYPES.includes(request.type)) return sendJson(res, 400, { error: 'Unknown job type' });
