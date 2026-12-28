@@ -1,7 +1,7 @@
 // Reads a specification the designer uploads (PDF, Word .docx, text, Markdown) into plain text, here in the
 // browser. The file never goes to the server; only the extracted text is sent with the next AI request.
 // Limits keep a phone alive: file size, page count and text length.
-export const DOC_LIMITS = { maxBytes: 15 * 1024 * 1024, maxPages: 60, maxChars: 24000 };
+export const DOC_LIMITS = { maxBytes: 15 * 1024 * 1024, maxPages: 150, maxChars: 100_000 };
 export const DOC_ACCEPT = '.pdf,.docx,.txt,.md,.markdown,.csv,.json';
 
 const clean = (text) =>
