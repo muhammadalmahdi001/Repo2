@@ -12,6 +12,28 @@ export async function laptopApi(path, body, method = body ? 'POST' : 'GET') {
   return data;
 }
 
+// The AI's plan arrives one JSON object per line; onEvent is awaited, so parts are sent in order.
+export async function planStream(body, signal, onEvent) {
+  const token = JSON.parse(localStorage.getItem('cadbook.session') || '{}').token;
+  const res = await fetch('/api/laptop/plan', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `The server could not plan the drawing (${res.status}).`);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) if (line) await onEvent(JSON.parse(line));
+  }
+}
+
 const revive = (key, v) =>
   v?.$array ? new globalThis[v.$array](Uint8Array.from(atob(v.data), (c) => c.charCodeAt(0)).buffer) : v;
 

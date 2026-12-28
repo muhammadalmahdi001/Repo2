@@ -214,6 +214,7 @@ async function attempt(p, { system, context, messages, trail, onDelta, signal, o
   };
   const onD = (type, text) => {
     alive();
+    if (type === 'cut') return;
     if (type === 'thinking') {
       trail.thinking += text;
       if (trail.thinking.length > TRAIL_MAX * 2)

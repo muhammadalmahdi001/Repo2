@@ -74,14 +74,39 @@ def check(steps):
     return clean
 
 
-def draw(request, note, seconds=600):
+def parts_info(value):
+    return {str(k)[:40]: {"material": str(v.get("material", ""))[:40] or "Mild steel", "notes": lines(v.get("notes"))}
+            for k, v in list((value or {}).items())[:30] if isinstance(v, dict)}
+
+
+def message(item, drawn):
+    """One checked message of a live drawing: a part, or the end. drawn is the number of steps so far."""
+    if item.get("end"):
+        return {"end": True, "notes": lines(item.get("notes")), "warning": str(item.get("warning", ""))[:300]}
+    name = str(item.get("name") or "Part")[:40]
+    try:
+        steps = check(item.get("steps"))
+        if drawn + len(steps) > 600:
+            raise ValueError("Too many drawing steps.")
+    except (ValueError, KeyError, TypeError) as error:
+        return {"steps": [], "warning": "%s was not drawn: %s" % (name, error)}
+    return {"steps": steps, "parts": parts_info({name: item})}
+
+
+def put(folder, name, value):
+    with open(os.path.join(folder, name + ".tmp"), "w", encoding="utf-8") as f:
+        json.dump(value, f)
+    os.replace(os.path.join(folder, name + ".tmp"), os.path.join(folder, name))
+
+
+def draw(request, note, seconds=600, feed=None, cancelled=None):
+    """feed is a list that grows while FreeCAD is drawing, when the request is "live"."""
     program = find()
+    live = bool(request.get("live"))
     folder = tempfile.mkdtemp(prefix="cadbook-")  # kept, so the open FreeCAD file stays on disk
-    with open(os.path.join(folder, "plan.json"), "w", encoding="utf-8") as f:
-        json.dump({"title": str(request.get("title", "Drawing"))[:120], "author": str(request.get("author", ""))[:30],
-                   "checker": str(request.get("checker", ""))[:30], "notes": lines(request.get("notes")),
-                   "parts": {str(k)[:40]: {"material": str(v.get("material", ""))[:40] or "Mild steel", "notes": lines(v.get("notes"))}
-                             for k, v in list((request.get("parts") or {}).items())[:30] if isinstance(v, dict)}, "steps": check(request.get("steps"))}, f)
+    put(folder, "plan.json", {"title": str(request.get("title", "Drawing"))[:120], "author": str(request.get("author", ""))[:30],
+                              "checker": str(request.get("checker", ""))[:30], "notes": lines(request.get("notes")), "live": live,
+                              "parts": parts_info(request.get("parts")), "steps": [] if live else check(request.get("steps"))})
     macro = os.path.join(folder, "cadbook.py")
     with open(os.path.join(HERE, "freecad_macro.py"), encoding="utf-8") as f:
         code = f.read().replace("__FOLDER__", folder)
@@ -89,15 +114,33 @@ def draw(request, note, seconds=600):
         f.write(code)
     shutil.copy(os.path.join(HERE, "sheet_template.py"), folder)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CADBOOK", "PYTHON"))}
-    subprocess.Popen([program, macro], env=env)
+    process = subprocess.Popen([program, macro], env=env)
     note({"text": "Opening FreeCAD"})
     result, progress = os.path.join(folder, "result.json"), os.path.join(folder, "progress.txt")
     end = time.time() + seconds
+    sent, drawn, shot, said = 0, 0, None, None
     while time.time() < end:
         time.sleep(1)
+        if cancelled is not None and cancelled.is_set():
+            process.terminate()
+            raise ValueError("Stopped from the site.")
+        while live and feed is not None and sent < len(feed):
+            item = message(feed[sent], drawn)
+            drawn += len(item.get("steps", []))
+            sent += 1
+            put(folder, "inbox-%d.json" % sent, item)
+            end = time.time() + seconds  # the AI is still sending, so allow more time
         if os.path.exists(progress):
             with open(progress, encoding="utf-8") as f:
-                note({"text": f.read()})
+                text = f.read()
+            if text != said:
+                said = text
+                note({"text": text})
+        picture = os.path.join(folder, "view.json")
+        if os.path.exists(picture) and os.path.getmtime(picture) != shot:
+            shot = os.path.getmtime(picture)
+            with open(picture, encoding="utf-8") as f:
+                note(json.load(f))
         if os.path.exists(result):
             with open(result, encoding="utf-8") as f:
                 out = json.load(f)

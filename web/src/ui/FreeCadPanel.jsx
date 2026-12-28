@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { laptopApi } from '../kernel/laptop.js';
+import React, { useEffect, useRef, useState } from 'react';
+import { laptopApi, planStream } from '../kernel/laptop.js';
 import { saveBytes } from '../lib/download.js';
 
 const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -12,29 +12,97 @@ export default function FreeCadPanel() {
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState(null);
   const previous = useRef(null);
+  const [log, setLog] = useState([]);
+  const [thinking, setThinking] = useState('');
+  const [view, setView] = useState(null);
+  const running = useRef(null);
+  const thoughts = useRef(null);
 
+  useEffect(() => {
+    const box = thoughts.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [thinking]);
+
+  const say = (line) => setLog((lines) => [...lines, line]);
+
+  // Reads the plan as the AI writes it. Each finished part goes to FreeCAD at once.
   async function draw() {
+    const stop = new AbortController();
+    running.current = stop;
     setBusy(true);
-    try {
-      if (!(await laptopApi('status')).online) throw new Error('Your laptop is not connected.');
-      setStatus('The AI is planning…');
-      const plan = await laptopApi('plan', { request: ask, previous: previous.current });
-      const { id } = await laptopApi('jobs', { type: 'freecad', title: plan.title, author, checker, steps: plan.steps, parts: plan.parts, notes: plan.notes });
-      for (;;) {
+    setLog([]);
+    setThinking('');
+    setView(null);
+    setMade(null);
+    const plan = { title: 'Drawing', steps: [], parts: {}, notes: [] };
+    let id = null;
+    let shot = 0;
+    let watching = true;
+    let failed = null;
+    const send = async (item) => laptopApi('feed', { id, item });
+
+    // Follows what FreeCAD is doing while the AI is still writing.
+    async function watch() {
+      while (watching && !stop.signal.aborted) {
         await new Promise((done) => setTimeout(done, 1500));
-        const { job } = await laptopApi('status');
+        if (!id) continue;
+        const { job } = await laptopApi(`status?shot=${shot}`);
         if (job?.id !== id) throw new Error('The job was lost. Try again.');
         if (job.status === 'failed') throw new Error(job.progress);
-        if (job.status === 'done') break;
+        if (job.image) {
+          shot = job.shot;
+          setView({ image: job.image, shown: job.shown });
+        }
+        if (job.status === 'done') return;
         setStatus(job.progress || 'Waiting for your laptop…');
       }
-      const { result } = await laptopApi(`files/${id}.json`);
-      previous.current = { title: plan.title, steps: plan.steps, parts: plan.parts, notes: plan.notes };
-      setMade(result);
-      setStatus(`${plan.message} ${result.warning ?? ''}`);
-    } catch (error) {
-      setStatus(error.message);
     }
+
+    try {
+      if (!(await laptopApi('status')).online) throw new Error('Your laptop is not connected.');
+      setStatus('Asking the AI…');
+      const watcher = watch().catch((error) => {
+        failed = error;
+        stop.abort();
+      });
+      let warning = '';
+      let message = '';
+      let finished = false;
+      await planStream({ request: ask, previous: previous.current }, stop.signal, async (event) => {
+        if (event.type === 'thinking') setThinking((t) => (t + event.text).slice(-20000));
+        else if (event.type === 'writing') setStatus((s) => (id ? s : 'The AI is writing the first part…'));
+        else if (event.type === 'note') say(event.text);
+        else if (event.type === 'title') {
+          plan.title = event.title;
+          say(`${event.title}. ${event.thinking}`);
+        } else if (event.type === 'part') {
+          if (!id) ({ id } = await laptopApi('jobs', { type: 'freecad', live: true, title: plan.title, author, checker }));
+          const { name, material, notes, steps } = event;
+          await send({ name, material, notes, steps });
+          plan.steps.push(...steps);
+          plan.parts[name] = { material, notes };
+          say(`✓ ${name} confirmed and sent to FreeCAD. ${event.thinking}`);
+        } else if (event.type === 'done') {
+          ({ warning, message } = event);
+          plan.notes = event.notes;
+          await send({ end: true, notes: event.notes, warning });
+          finished = true;
+          say('All parts written. FreeCAD now makes the assembly and drawing sheets.');
+        } else if (event.type === 'error') throw new Error(event.text);
+      });
+      if (!finished) throw new Error('The connection to the AI was cut. Try again.');
+      await watcher;
+      if (failed) throw failed;
+      if (stop.signal.aborted) throw new Error('Stopped.');
+      const { result } = await laptopApi(`files/${id}.json`);
+      previous.current = plan;
+      setMade(result);
+      setStatus(`${message} ${result.warning ?? ''}`);
+    } catch (error) {
+      setStatus(stop.signal.aborted ? (failed?.message ?? 'Stopped.') : error.message);
+      if (id) await laptopApi('jobs', undefined, 'DELETE').catch(() => {});
+    }
+    watching = false;
     setBusy(false);
   }
 
@@ -53,7 +121,27 @@ export default function FreeCadPanel() {
           {made.pdf && <button className="small" onClick={() => saveBytes(bytes(made.pdf), 'drawing.pdf', 'application/pdf')}>Drawing PDF</button>}
         </>
       )}
-      {status && <p>{status}</p>}
+      {busy && <button className="small" onClick={() => running.current?.abort()}>Stop</button>}
+      {status && <p role="status">{status}</p>}
+      {thinking && (
+        <>
+          <strong>What the AI is thinking</strong>
+          <pre ref={thoughts} style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' }}>{thinking}</pre>
+        </>
+      )}
+      {log.length > 0 && (
+        <ol>
+          {log.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ol>
+      )}
+      {view && (
+        <figure style={{ margin: 0 }}>
+          <img alt={`FreeCAD view of ${view.shown}`} style={{ maxWidth: '100%', background: '#fff' }} src={`data:image/png;base64,${view.image}`} />
+          <figcaption>FreeCAD: {view.shown}</figcaption>
+        </figure>
+      )}
     </details>
   );
 }

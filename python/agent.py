@@ -20,15 +20,27 @@ def call(path, body=None):
 def work(runner, job):
     latest = ["Started on your laptop"]
     done = threading.Event()
+    feed = []  # parts of a live FreeCAD drawing, as the site's AI finishes them
+    picture = {}
+    cancelled = threading.Event()
 
     def report():  # one upload every 2 s, so a chatty solver cannot flood the site
         while not done.wait(2):
             try:
-                call("update", {"id": job["id"], "progress": latest[0]})
+                shot = dict(picture)
+                reply = call("update", {"id": job["id"], "progress": latest[0], "have": len(feed), **shot})
+                if not reply.get("ok"):
+                    cancelled.set()
+                feed.extend(reply.get("more") or [])
+                if shot and picture.get("image") == shot["image"]:
+                    picture.clear()
             except OSError:
                 pass
 
     def note(event):
+        if event.get("image"):
+            picture.update(image=event["image"], shown=event.get("shown", ""))
+            return
         latest[0] = str(event.get("text") or event.get("name") or event.get("line") or event.get("kind"))
 
     sender = threading.Thread(target=report, daemon=True)
@@ -37,7 +49,7 @@ def work(runner, job):
         if job["request"].get("type") not in TYPES:
             raise ValueError("Unknown job type")
         if job["request"]["type"] == "freecad":
-            outcome = {"result": freecad.draw(job["request"], note)}
+            outcome = {"result": freecad.draw(job["request"], note, feed=feed, cancelled=cancelled)}
         elif job["request"]["type"] == "draw":
             latest[0] = "Drawing on your laptop"
             outcome = {"result": draw(job["request"].get("script", ""))}
