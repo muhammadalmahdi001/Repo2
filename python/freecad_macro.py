@@ -12,6 +12,7 @@ plan = json.load(open(os.path.join(FOLDER, "plan.json"), encoding="utf-8"))
 doc = App.newDocument("CADbook")
 steps = list(plan["steps"])
 parts, total, notes = {}, len(steps), []
+round_features, fits = {}, {}  # for centre lines and fit labels
 flat, threads = {}, {}  # plain copies for the sheet, where threads are shown simplified
 
 
@@ -100,6 +101,11 @@ def step():
         return finish()
     s = steps.pop(0)
     name = s["part"]
+    if s["shape"] in ("cylinder", "cone", "thread") and s["axis"] == "z":
+        x, y, z = s["at"]
+        round_features.setdefault(name, []).append((x, y, s["d"] / 2, z, z + s["h"], s["op"]))
+        if s.get("fit"):
+            fits[name, round(s["d"] / 2, 2)] = s["fit"]
     if s["shape"] in ("fillet", "chamfer"):
         if name not in parts:
             raise ValueError("No part called " + name)
@@ -135,6 +141,12 @@ def finish():
     import datetime, glob, sys, TechDraw, TechDrawGui
     sys.path.insert(0, FOLDER)
     from sheet_template import sheet
+    try:
+        from PySide import QtGui
+    except ImportError:
+        from PySide2 import QtGui
+    installed = QtGui.QFontDatabase().families()
+    font = next((n for n in ("Century Gothic", "TeX Gyre Adventor", "Arial") if n in installed), "Century Gothic")
     objects = list(parts.values())
     model, step_file = os.path.join(FOLDER, "model.FCStd"), os.path.join(FOLDER, "model.step")
     doc.saveAs(model)
@@ -196,7 +208,7 @@ def finish():
         box = shape.BoundBox
         longest = max(box.XLength, box.YLength, box.ZLength)
         scale = next((k for k in (5, 2, 1, 0.5, 0.2, 0.1, 0.05) if longest * k <= 135), 0.02)
-        data = {"author": plan["author"], "checker": plan["checker"], "date": datetime.date.today().strftime("%d/%m/%y"),
+        data = {"font": font, "author": plan["author"], "checker": plan["checker"], "date": datetime.date.today().strftime("%d/%m/%y"),
                 "comments": "MMEN 420 - JIGS & FIXTURES", "title": [title] if kind != "detail" else [title, "(DETAIL)"],
                 "number": "MMEN420-%02d" % index, "sheet": "%d OF %d" % (index, len(jobs)), "weight": mass([flat[n] for n in names]),
                 "scale": "%g:1" % scale if scale >= 1 else "1:%g" % (1 / scale),
@@ -244,7 +256,7 @@ def finish():
     doc.recompute()
 
     def style(obj):
-        for key, value in (("Font", "Century Gothic"), ("Fontsize", 3.5), ("LineWidth", 0.25)):
+        for key, value in (("Font", font), ("Fontsize", 3.5), ("LineWidth", 0.25)):
             if hasattr(obj.ViewObject, key):
                 setattr(obj.ViewObject, key, value)
 
@@ -274,7 +286,7 @@ def finish():
         line(front, "DistanceX", V(x0, z1, 0), V(x1, z1, 0), 0, z1 * scale + 9)
         line(front, "DistanceY", V(x1, z0, 0), V(x1, z1, 0), x1 * scale + 10, 0)
         if kind == "assembly":
-            line(top, "DistanceY", V(x1, y0, 0), V(x1, y1, 0), x1 * scale + 10, 0)
+            line(top, "DistanceY", V(x1, y0, 0), V(x1, y1, 0), x1 * scale + 20, 0)
             for i, name in enumerate(names, 1):
                 m = parts[name].Shape.BoundBox
                 b = doc.addObject("TechDraw::DrawViewBalloon", "Balloon")
@@ -282,9 +294,20 @@ def finish():
                 b.OriginX, b.OriginY = (m.Center.x - c.x) * scale, (m.Center.z - c.z) * scale
                 b.Text = str(i)
                 page.addView(b)
-                b.X, b.Y = x1 * scale + 22, z0 * scale + 9 * (i - 1)
+                b.X, b.Y = x1 * scale + 24, z0 * scale + 9 * (i - 1)
                 style(b)
             return
+        datum = doc.addObject("TechDraw::DrawViewBalloon", "Datum")
+        datum.SourceView = front
+        datum.OriginX, datum.OriginY = x0 * scale * 0.8, z1 * scale
+        datum.Text = "A"
+        datum.BubbleShape = "Rectangle"
+        ends = datum.getEnumerationsOfProperty("EndType")  # the name differs between versions
+        datum.EndType = next((e for e in ends if "Triangle" in e or "Pyramid" in e), ends[0])
+        page.addView(datum)
+        datum.X, datum.Y = x0 * scale - 10, z1 * scale + 16
+        style(datum)
+        pitch = pitch_circles(names[0], c)
         circles = {}
         for i, edge in enumerate(top.getVisibleEdges()):
             if type(edge.Curve).__name__ == "Circle" and edge.isClosed():
@@ -295,20 +318,75 @@ def finish():
             d.References2D = [(top, "Edge%d" % found[0][0])]
             d.FormatSpec = ("%d x " % len(found) if len(found) > 1 else "") + threads.get(radius, "\u00d8%.6g")
             d.Arbitrary = radius in threads
+            if (names[0], radius) in fits:
+                d.FormatSpec += " " + fits[names[0], radius]
+            if radius in pitch:
+                d.FormatSpec += " ON PCD %g" % pitch[radius]
             page.addView(d)
-            d.X, d.Y = x1 * scale + 16, y1 * scale - 9 * n
+            d.X, d.Y = x1 * scale + 18, y1 * scale + 4 - 12 * n
             style(d)
-        centres = [p for found in circles.values() for _, p in found]
+        # Holes on a pitch circle are placed by it, so they need no edge measurements.
+        centres = [p for radius, found in circles.items() if radius not in pitch for _, p in found]
+        round_part = any(abs(2 * r - box.XLength) < 0.01 and abs(box.XLength - box.YLength) < 0.01 for r in circles)
         xs = sorted({round(p.x / scale, 1) for p in centres if abs(p.x) > 0.05})[:4]
         ys = sorted({round(-p.y / scale, 1) for p in centres if abs(p.y) > 0.05})[:4]  # drawn edges have Y downwards
         for n, px in enumerate(xs, 1):
             line(top, "DistanceX", V(x0, y0, 0), V(px, y0, 0), (x0 + px) / 2 * scale, y0 * scale - 7 * n)
         for n, py in enumerate(ys, 1):
             line(top, "DistanceY", V(x0, y0, 0), V(x0, py, 0), x0 * scale - 7 * n, (y0 + py) / 2 * scale)
-        line(top, "DistanceX", V(x0, y0, 0), V(x1, y0, 0), 0, y0 * scale - 7 * (len(xs) + 1))
+        if not round_part:
+            line(top, "DistanceX", V(x0, y0, 0), V(x1, y0, 0), 0, y0 * scale - 7 * (len(xs) + 1))
+
+    def holes(name):
+        return [f for f in round_features.get(name, []) if f[5] == "cut"]
+
+    def pitch_circles(name, c):
+        groups = {}
+        for x, y, r, z0, z1, op in holes(name):
+            groups.setdefault(round(r, 2), set()).add((round(x, 2), round(y, 2)))
+        found = {}
+        for r, points in groups.items():
+            away = [((x - c.x) ** 2 + (y - c.y) ** 2) ** 0.5 for x, y in points]
+            if len(points) >= 2 and min(away) > 0.5 and max(away) - min(away) < 0.2:
+                found[r] = round(2 * sum(away) / len(away), 1)
+        return found
+
+    def centre_lines(kind, names, page, cut, top, box, scale):
+        c, marks = box.Center, []
+
+        def dash(x1, y1, x2, y2):
+            marks.append('<line x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f"/>' % (x1, y1, x2, y2))
+
+        def at(view, u, v):  # model offsets from the centre to sheet millimetres
+            return float(view.X) + u * scale, 297 - float(view.Y) - v * scale
+
+        done = set()
+        for name in names:
+            for x, y, r, z0, z1, op in round_features.get(name, []):
+                reach = r * scale + 3
+                if (round(x, 1), round(y, 1), round(r, 1)) not in done:
+                    done.add((round(x, 1), round(y, 1), round(r, 1)))
+                    px, py = at(top, x - c.x, y - c.y)
+                    dash(px - reach, py, px + reach, py), dash(px, py - reach, px, py + reach)
+                if abs(y - c.y) <= r:  # this axis lies in the section plane
+                    px, low = at(cut, x - c.x, max(z0, box.ZMin) - c.z)
+                    high = at(cut, x - c.x, min(z1, box.ZMax) - c.z)[1]
+                    dash(px, low + 3, px, high - 3)
+            for r, across in pitch_circles(name, c).items():
+                px, py = at(top, 0, 0)
+                marks.append('<circle cx="%.2f" cy="%.2f" r="%.2f"/>' % (px, py, across * scale / 2))
+        overlay = doc.addObject("TechDraw::DrawViewSymbol", "Centres")
+        overlay.Symbol = ('<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">'
+                          '<g fill="none" stroke="black" stroke-width="0.18" stroke-dasharray="6 1.2 1 1.2">' + "".join(marks) + "</g></svg>")
+        page.addView(overlay)
+        overlay.X, overlay.Y, overlay.ScaleType, overlay.Scale = 210, 148.5, "Custom", 1.0
 
     def add_dimensions():
         for item in later:
+            try:
+                centre_lines(*item)
+            except Exception as error:
+                notes.append("Centre lines are missing: %s" % error)
             try:
                 dimension(*item)
             except Exception as error:

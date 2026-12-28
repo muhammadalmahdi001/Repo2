@@ -10,6 +10,7 @@ Each step is one of
 {"part":"name","op":"add"|"cut","shape":"revolve","at":[x,y,z],"points":[[radius,z],...]}  (turned or curved profile about Z; approximate curves with many points)
 {"part":"name","op":"add"|"cut","shape":"thread","at":[x,y,z],"d":major diameter,"pitch":p,"h":length,"axis":"z"}  (cut it into a hole for an internal thread)
 {"part":"name","shape":"fillet"|"chamfer","r":size,"edges":"vertical"|"top"|"bottom"|"all"}  (put these before holes are cut)
+Where a diameter has a fit or tolerance, add "fit" to that cylinder step, e.g. "H7", "g6" or "±0.08".
 Units are mm, Z is up. "at" is the minimum corner of a box, or the centre of a cylinder's starting face.
 The first step of each part must be "add". Extend cuts 1 mm past the faces they pass through.
 Give separate parts separate names, placed where they assemble. Write every repeated hole as its own step.`;

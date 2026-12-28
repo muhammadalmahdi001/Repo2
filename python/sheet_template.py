@@ -1,10 +1,11 @@
 """A3 sheet laid out like the Egerton MMEN drawing sheets. Coordinates are mm from the top left."""
 from xml.sax.saxutils import escape
 
-FONT = "Century Gothic, TeX Gyre Adventor, sans-serif"
+FONT = "Century Gothic"
 
 
 def sheet(info):
+    FONT = info.get("font") or "Century Gothic"
     out = ['<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="420mm" height="297mm" viewBox="0 0 420 297">']
 
     def line(x1, y1, x2, y2, w=0.25):

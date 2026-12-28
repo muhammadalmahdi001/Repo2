@@ -43,6 +43,9 @@ def check(steps):
             item.update(r=number(s["r"], True), edges=edges)
             clean.append(item)
             continue
+        fit = str(s.get("fit", ""))[:14]
+        if fit and all(ch.isalnum() or ch in " +-./±" for ch in fit):
+            item["fit"] = fit
         item["at"] = [number(v) for v in s.get("at", [0, 0, 0])][:3]
         if len(item["at"]) != 3:
             raise ValueError("Each position needs three numbers.")
