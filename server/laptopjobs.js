@@ -3,8 +3,9 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeReport } from './report.js';
+import { makePlan } from './plan.js';
 
-const TYPES = ['make', 'converge', 'draw'];
+const TYPES = ['make', 'converge', 'draw', 'freecad'];
 
 // Files go to a private Supabase Storage bucket when configured, else to local (temporary) disk.
 function store(env, dir) {
@@ -94,6 +95,13 @@ export function laptopJobs({ env, dir, auth, readJson, sendJson }) {
         return sendJson(res, 502, { error: error.message });
       } finally {
         me.writing = false;
+      }
+    }
+    if (route === 'POST /plan') {
+      try {
+        return sendJson(res, 200, await makePlan(await readJson(req, 200_000), env));
+      } catch (error) {
+        return sendJson(res, 502, { error: error.message });
       }
     }
     if (route === 'POST /jobs') {

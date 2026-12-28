@@ -1,6 +1,7 @@
 import Laptop from './pages/Laptop.jsx';
 import Solver from './pages/Solver.jsx';
 import LaptopStatus from './ui/LaptopStatus.jsx';
+import FreeCadPanel from './ui/FreeCadPanel.jsx';
 import React, { useEffect, useState } from 'react';
 import { clearSession, getConfig, loadSession, login, loginWithCode, register, saveSession, whoami } from './lib/api.js';
 import { detectDevice } from './lib/local.js';
@@ -122,6 +123,7 @@ export default function App() {
         <div className="main">
           <JobBar />
           {(route === 'autodraw' || route === 'device') && <LaptopStatus />}
+          {route === 'autodraw' && <FreeCadPanel />}
           {route === 'simulate' && device.solver && (
             <div className="note" style={{ margin: '12px 16px 0' }}>
               This laptop has the Python solver. For full 3D analysis, thermal stress and sizing, open the <a href="/solver">Solver</a>, <a href="/thermal">Thermal</a> or <a href="/design">Design</a> page.

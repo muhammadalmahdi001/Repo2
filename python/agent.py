@@ -2,10 +2,11 @@
 import json, os, sys, threading, time, urllib.request
 from jobs import Runner
 from draw import draw
+import freecad
 
 SITE = os.environ.get("CADBOOK_SITE", "https://cadbook.onrender.com").rstrip("/")
 KEY = os.environ.get("CADBOOK_KEY", "")
-TYPES = ("make", "converge", "draw")
+TYPES = ("make", "converge", "draw", "freecad")
 
 
 def call(path, body=None):
@@ -35,7 +36,9 @@ def work(runner, job):
     try:
         if job["request"].get("type") not in TYPES:
             raise ValueError("Unknown job type")
-        if job["request"]["type"] == "draw":
+        if job["request"]["type"] == "freecad":
+            outcome = {"result": freecad.draw(job["request"], note)}
+        elif job["request"]["type"] == "draw":
             latest[0] = "Drawing on your laptop"
             outcome = {"result": draw(job["request"].get("script", ""))}
         else:
