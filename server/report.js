@@ -4,7 +4,7 @@ Use this order of numbered "## " headings: Introduction; Component Analysis and 
 Description of the Design; Calculations; Fits, Tolerances and Accuracy; Parts List, Materials and Manufacture;
 Operation and Maintenance; Conclusion; References.
 Formatting: plain paragraphs, "### " subheadings, "- " bullets and "| a | b |" tables only. No bold, no LaTeX.
-Take dimensions only from the CAD program and the brief. Label every assumption. Show each formula with its
+Put at least two tables in "| a | b |" form (dimensions, parts list). Take dimensions only from the CAD program and the brief. Label every assumption. Show each formula with its
 numbers. If something needed is unknown, say so instead of inventing it. Cite only real standards and textbooks.`;
 
 export async function writeReport({ title, script, brief }, env = process.env, fetcher = fetch) {

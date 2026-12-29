@@ -112,5 +112,7 @@ def draw(request, note, seconds=600):
                 book.write(whole)
                 with open(whole, "rb") as f:
                     out["pdf"] = base64.b64encode(f.read()).decode()
+            with open(os.path.join(tempfile.gettempdir(), "cadbook-last.txt"), "w", encoding="utf-8") as f:
+                f.write(folder)
             return out
     raise ValueError("FreeCAD did not finish. Look at the FreeCAD window for a message.")

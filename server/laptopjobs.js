@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { writeReport } from './report.js';
 import { makePlan } from './plan.js';
 
-const TYPES = ['make', 'converge', 'draw', 'freecad'];
+const TYPES = ['make', 'converge', 'draw', 'freecad', 'report'];
 
 // Files go to a private Supabase Storage bucket when configured, else to local (temporary) disk.
 function store(env, dir) {

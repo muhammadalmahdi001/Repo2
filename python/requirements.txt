@@ -1,3 +1,4 @@
 gmsh>=4.13
 openpyxl>=3.1
 pypdf>=4
+reportlab>=4

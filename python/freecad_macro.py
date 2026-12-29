@@ -200,6 +200,10 @@ def finish():
     half = render(halves)
     for h in halves:
         doc.removeObject(h.Name)
+    for name, picture in (("fig_assembled.png", renders[0]), ("fig_exploded.png", exploded)):
+        if picture:
+            with open(os.path.join(FOLDER, name), "wb") as f:
+                f.write(base64.b64decode(picture))
     for o in doc.Objects:
         o.ViewObject.Visibility = o in objects
     pages, later = [], []
