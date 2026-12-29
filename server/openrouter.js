@@ -1,7 +1,6 @@
 // OpenRouter is CADbook's default model. If it fails or runs out, the next OpenRouter model, then
 // DeepSeek (Sandbase), NVIDIA and Gemini continue from the work already done. Loaded with `node --import`.
 // The key is read from OPENROUTER_API_KEY on the server and is never stored in the repository.
-import './kimi.js';
 import { Assistant, AUTODRAW_PROMPT } from './ai.js';
 import { deepseekStream } from './live.js';
 
@@ -75,7 +74,7 @@ Assistant.prototype.call = async function (messages, context, options = {}) {
     let code = '';
     return (type, text) => {
       if (type === 'thinking') notes.thinking = (notes.thinking + text).slice(-20000);
-      else if ((code += text).length > notes.code.length) notes.code = code;
+      else if (type === 'code' && (code += text).length > notes.code.length) notes.code = code;
       options.onDelta?.(type, text);
     };
   };
@@ -115,7 +114,7 @@ Assistant.prototype.call = async function (messages, context, options = {}) {
     }
   }
   try {
-    const others = this.deepseek.key || this.key || process.env.NVIDIA_API_KEY;
+    const others = this.deepseek.key || this.key || this.groq.key || this.nvidia.key;
     if (key && (options.signal?.aborted || !others)) this.fail(failure);
     const result = await fallback.call(this, messages, withRules(), { ...options, onDelta: recorder() });
     unfinished.delete(id);

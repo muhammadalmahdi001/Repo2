@@ -28,6 +28,7 @@ export async function deepseekStream(
   }
   let buffer = '';
   let reply = '';
+  let problem = '';
   const decoder = new TextDecoder();
   for await (const chunk of res.body) {
     buffer += decoder.decode(chunk, { stream: true });
@@ -37,7 +38,14 @@ export async function deepseekStream(
       if (!line.startsWith('data:')) continue;
       let delta;
       try {
-        delta = JSON.parse(line.slice(5)).choices?.[0]?.delta;
+        const data = JSON.parse(line.slice(5));
+        // OpenRouter reports some failures inside a 200 answer.
+        if (data.error?.message) problem = String(data.error.message).slice(0, 200);
+        if (data.choices?.[0]?.finish_reason === 'length') {
+          problem ||= 'the answer ran out of length';
+          onDelta?.('cut', '');
+        }
+        delta = data.choices?.[0]?.delta;
       } catch {
         continue;
       }
@@ -49,7 +57,7 @@ export async function deepseekStream(
       }
     }
   }
-  if (!reply) throw new Error('the model returned no text');
+  if (!reply) throw new Error(problem || 'the model returned no text');
   return reply;
 }
 

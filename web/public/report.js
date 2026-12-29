@@ -14,12 +14,34 @@ async function api(path, body) {
   return data;
 }
 
+const query = new URLSearchParams(location.search);
+
+// The drawing named in the address, else the newest AutoDraw or FreeCAD drawing.
 async function latestDrawing() {
+  if (query.get('drawing')) return api(`files/${encodeURIComponent(query.get('drawing'))}`);
   for (const file of (await api('files')).files) {
     const record = await api(`files/${file}`);
-    if (record.type === 'draw') return record;
+    if (record.type === 'draw' || record.type === 'freecad') return record;
   }
   return null;
+}
+
+// AutoDraw gives one SVG sheet. FreeCAD gives a PDF, so each of its pages is turned into a picture.
+async function sheetImages({ svg, pdf }) {
+  if (svg) return [URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))];
+  if (!pdf) return [];
+  const lib = await import('/pdf.min.mjs');
+  lib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+  const book = await lib.getDocument({ data: Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0)) }).promise;
+  const images = [];
+  for (let n = 1; n <= book.numPages; n++) {
+    const page = await book.getPage(n);
+    const viewport = page.getViewport({ scale: 2 });
+    const canvas = Object.assign(document.createElement('canvas'), { width: viewport.width, height: viewport.height });
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    images.push(canvas.toDataURL('image/png'));
+  }
+  return images;
 }
 
 function cover(title) {
@@ -76,11 +98,12 @@ $('make').onclick = async () => {
     contents.append(el('h2', 'Table of contents'), ...[...main.querySelectorAll('h2')].map((h) => el('p', h.textContent)));
     $('report').replaceChildren(cover(title), contents, main);
     if (drawing) {
-      const sheet = el('div', '', 'sheet');
-      const image = el('img');
-      image.src = URL.createObjectURL(new Blob([drawing.result.svg], { type: 'image/svg+xml' }));
-      sheet.append(el('h2', 'Appendix A: Drawing sheet'), image);
-      $('report').append(sheet);
+      for (const [i, src] of (await sheetImages(drawing.result)).entries()) {
+        const sheet = el('div', '', 'sheet');
+        if (!i) sheet.append(el('h2', 'Appendix A: Drawing sheets'));
+        sheet.append(Object.assign(el('img'), { src }));
+        $('report').append(sheet);
+      }
     }
     $('print').disabled = false;
     $('msg').textContent = `${reply.cut ? 'The report was cut short. ' : ''}Check every dimension and calculation before you use it.${drawing && !drawing.script ? ' This older drawing has no saved program: draw it again for an accurate report.' : ''}`;
@@ -90,3 +113,9 @@ $('make').onclick = async () => {
   $('make').disabled = false;
 };
 $('print').onclick = () => window.print();
+
+// The FreeCAD panel saves the name and number, then opens this page to write the report at once.
+const saved = JSON.parse(localStorage.getItem('cadbook.report') || '{}');
+$('name').value = saved.name || '';
+$('reg').value = saved.reg || '';
+if (query.has('auto')) $('make').click();

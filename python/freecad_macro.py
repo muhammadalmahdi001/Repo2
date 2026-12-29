@@ -14,6 +14,8 @@ steps = list(plan["steps"])
 parts, total, notes = {}, len(steps), []
 round_features, fits = {}, {}  # for centre lines and fit labels
 flat, threads = {}, {}  # plain copies for the sheet, where threads are shown simplified
+live, inbox = bool(plan.get("live")), [1]  # number of the next message from the AI
+ended, done_steps = [not plan.get("live")], [0]
 
 
 def put(name, text):
@@ -96,10 +98,79 @@ def rounded(shape, s):
     return shape.makeChamfer(s["r"], edges)
 
 
+def receive():
+    """Takes in the parts the AI has finished since the last look."""
+    global total
+    while not ended[0]:
+        path = os.path.join(FOLDER, "inbox-%d.json" % inbox[0])
+        if not os.path.exists(path):
+            return
+        with open(path, encoding="utf-8") as f:
+            item = json.load(f)
+        inbox[0] += 1
+        if item.get("warning"):
+            notes.append(item["warning"])
+        if item.get("end"):
+            ended[0] = True
+            plan["notes"] = item.get("notes") or []
+        else:
+            steps.extend(item["steps"])
+            total += len(item["steps"])
+            plan.setdefault("parts", {}).update(item.get("parts") or {})
+
+
+def snapshot(shown):
+    """A picture of the FreeCAD view for the web page."""
+    try:
+        view = Gui.activeDocument().activeView()
+        try:
+            view.setAnimationEnabled(False)  # or the picture is taken while the view is still turning
+            view.getViewer().setEnabledNaviCube(False)
+        except Exception:
+            pass
+        view.viewIsometric()
+        view.fitAll()
+        path = os.path.join(FOLDER, "view.png")
+        view.saveImage(path, 800, 560, "White")
+        put("view.json", json.dumps({"image": read(path), "shown": shown}))
+    except Exception as error:
+        App.Console.PrintWarning("No picture: %s\n" % error)
+
+
 def step():
+    receive()
     if not steps:
+        if not ended[0]:
+            QtCore.QTimer.singleShot(700, guard(step))  # wait for the AI's next part
+            return
+        if not parts:
+            raise ValueError("No part could be drawn. " + " ".join(notes))
+        for obj in parts.values():
+            obj.ViewObject.Visibility = True
+        snapshot("Assembly")
         return finish()
     s = steps.pop(0)
+    try:
+        draw_step(s)
+    except Exception as error:
+        if not live:
+            raise
+        notes.append("A step on %s was skipped: %s" % (s["part"], error))
+    done_steps[0] += 1
+    name = s["part"]
+    if name in parts:
+        for other, obj in parts.items():
+            obj.ViewObject.Visibility = other == name  # one part at a time; all together at the end
+        doc.recompute()
+        Gui.SendMsgToActiveView("ViewFit")
+    put("progress.txt", "FreeCAD: drawing %s (step %d of %d)" % (name, done_steps[0], total))
+    if name in parts and (not steps or steps[0]["part"] != name):
+        snapshot(name)
+        put("progress.txt", "FreeCAD: finished %s" % name)
+    QtCore.QTimer.singleShot(900, guard(step))
+
+
+def draw_step(s):
     name = s["part"]
     if s["shape"] in ("cylinder", "cone", "thread") and s["axis"] == "z":
         x, y, z = s["at"]
@@ -118,19 +189,15 @@ def step():
     elif name not in parts:
         if s["op"] == "cut":
             raise ValueError("Cut before anything was added to " + name)
+        first, simple = make(s), plain(s)
         parts[name] = doc.addObject("Part::Feature", "Part")
         parts[name].Label = name
-        parts[name].Shape = make(s)
-        flat[name] = plain(s)
+        parts[name].Shape = first
+        flat[name] = simple
     else:
         old = parts[name].Shape
         flat[name] = flat[name].cut(plain(s)) if s["op"] == "cut" else flat[name].fuse(plain(s))
         parts[name].Shape = (old.cut(make(s)) if s["op"] == "cut" else old.fuse(make(s))).removeSplitter()
-    doc.recompute()
-    Gui.SendMsgToActiveView("ViewFit")
-    put("progress.txt", "FreeCAD: step %d of %d" % (total - len(steps), total))
-    QtCore.QTimer.singleShot(900, guard(step))
-
 
 def read(path):
     with open(path, "rb") as f:

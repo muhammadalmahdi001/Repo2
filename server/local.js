@@ -11,7 +11,6 @@ import { loadEnv } from './env.js';
 import { buildMessages, explainStream, providersFor } from './explain.js';
 import { createApp } from './index.js';
 import { detectTools, runLocal, SUPPORTED } from './localrun.js';
-import './kimi.js';
 
 const html = 'text/html; charset=utf-8';
 const js = 'text/javascript; charset=utf-8';
